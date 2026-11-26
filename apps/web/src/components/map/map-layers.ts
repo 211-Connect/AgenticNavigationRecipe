@@ -11,7 +11,16 @@ import type { MapSite } from '@/lib/map-data';
  */
 const SITES = 'care-plan-sites';
 const ACTIVE = 'care-plan-sites-active';
-const LAYER = { plan: 'care-plan-sites-plan', step: 'care-plan-sites-step', active: 'care-plan-sites-active' } as const;
+const LAYER = {
+  plan: 'care-plan-sites-plan',
+  step: 'care-plan-sites-step',
+  active: 'care-plan-sites-active',
+  rank: 'care-plan-sites-rank',
+} as const;
+/** A step's circle with its number on the list, drawn like Norse's count circles. */
+const RANK_IMAGE = 'care-plan-rank';
+const RANK_RADIUS_PX = 10;
+const HAS_RANK: ExpressionSpecification = ['>', ['get', 'rank'], 0];
 export const HIT_LAYERS = [LAYER.step, LAYER.plan];
 
 /** Circle radius by zoom: small when zoomed out, so density shows instead of a blot. */
@@ -55,14 +64,68 @@ export function palette() {
   };
 }
 
+function bestRank(site: MapSite): number {
+  const best = Math.min(...site.services.map((s) => (s.tone === 'step' && s.rank ? s.rank : Infinity)));
+  return Number.isFinite(best) ? best : 0;
+}
+
 export const toFeatures = (sites: MapSite[]): GeoJSON.FeatureCollection<GeoJSON.Point> => ({
   type: 'FeatureCollection',
   features: sites.map((site) => ({
     type: 'Feature',
-    properties: { key: site.key, tone: site.tone, services: site.services.length },
+    properties: {
+      key: site.key,
+      tone: site.tone,
+      services: site.services.length,
+      // The site's best place on the list; 0 for the plan's.
+      rank: bestRank(site),
+    },
     geometry: { type: 'Point', coordinates: site.coordinates },
   })),
 });
+
+/**
+ * Draws a numbered circle at the screen's pixel density: a ring outside the radius, as a
+ * circle layer draws its stroke, and the number centred on its own ink (Norse drawCountImage).
+ */
+function drawRank(rank: number, fill: string) {
+  const ratio = Math.min(3, Math.max(1, Math.ceil(window.devicePixelRatio)));
+  const ring = LIST_RING_PX;
+  const size = 2 * Math.ceil(RANK_RADIUS_PX + ring + 1);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size * ratio;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  context.scale(ratio, ratio);
+  const center = size / 2;
+  context.beginPath();
+  context.arc(center, center, RANK_RADIUS_PX + ring / 2, 0, 2 * Math.PI);
+  context.fillStyle = fill;
+  context.fill();
+  context.lineWidth = ring;
+  context.strokeStyle = '#ffffff';
+  context.stroke();
+  const text = rank > 99 ? '99+' : String(rank);
+  context.font = `600 ${rank > 9 ? 9.5 : 11}px ${getComputedStyle(document.body).fontFamily}`;
+  context.textAlign = 'center';
+  context.textBaseline = 'alphabetic';
+  context.fillStyle = '#ffffff';
+  const metrics = context.measureText(text);
+  context.fillText(text, center, center + (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2);
+  return { image: context.getImageData(0, 0, canvas.width, canvas.height), pixelRatio: ratio };
+}
+
+const withImages = new WeakSet<MapLibreMap>();
+function provideRankImages(map: MapLibreMap, fill: string) {
+  if (withImages.has(map)) return;
+  withImages.add(map);
+  map.on('styleimagemissing', ({ id }: { id: string }) => {
+    const [prefix, value] = id.split('/');
+    if (prefix !== RANK_IMAGE || map.hasImage(id)) return;
+    const drawn = drawRank(Number(value), fill);
+    if (drawn) map.addImage(id, drawn.image, { pixelRatio: drawn.pixelRatio });
+  });
+}
 
 export function setSites(map: MapLibreMap, sites: MapSite[]) {
   const data = toFeatures(sites);
@@ -72,6 +135,7 @@ export function setSites(map: MapLibreMap, sites: MapSite[]) {
     return;
   }
   const colors = palette();
+  provideRankImages(map, colors.primary);
   map.addSource(SITES, { type: 'geojson', data });
   map.addSource(ACTIVE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   // The plan below, this step's options above it, the active circle above all.
@@ -86,7 +150,10 @@ export function setSites(map: MapLibreMap, sites: MapSite[]) {
     id: LAYER.step, type: 'circle', source: SITES, filter: ['==', ['get', 'tone'], 'step'],
     paint: {
       'circle-color': colors.primary, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': LIST_RING_PX,
-      'circle-radius': RADIUS,
+      // A numbered site's circle stays for hit tests, see-through under its number.
+      'circle-radius': ['case', HAS_RANK, RANK_RADIUS_PX, RADIUS],
+      'circle-opacity': ['case', HAS_RANK, 0, 1],
+      'circle-stroke-opacity': ['case', HAS_RANK, 0, 1],
     },
   });
   map.addLayer({
@@ -95,7 +162,22 @@ export function setSites(map: MapLibreMap, sites: MapSite[]) {
       'circle-color': ['match', ['get', 'tone'], 'step', colors.primary, colors.subtle],
       'circle-stroke-color': ['match', ['get', 'tone'], 'step', '#ffffff', colors.primary],
       'circle-stroke-width': ['match', ['get', 'tone'], 'step', LIST_RING_PX, 1],
-      'circle-radius': ['+', RADIUS, ['case', ['get', 'selected'], SELECTED_GROWTH_PX, HOVER_GROWTH_PX]],
+      'circle-radius': [
+        '+',
+        ['case', ['==', ['get', 'tone'], 'step'], RANK_RADIUS_PX, RADIUS],
+        ['case', ['get', 'selected'], SELECTED_GROWTH_PX, HOVER_GROWTH_PX],
+      ],
+    },
+  });
+  // The numbers on top of all: the hovered or selected one grows a halo under its number.
+  map.addLayer({
+    id: LAYER.rank, type: 'symbol', source: SITES, filter: ['all', ['==', ['get', 'tone'], 'step'], HAS_RANK],
+    layout: {
+      'icon-image': ['concat', RANK_IMAGE, '/', ['to-string', ['get', 'rank']]],
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true,
+      // Higher keys draw later: number 1 on top.
+      'symbol-sort-key': ['-', 1000, ['get', 'rank']],
     },
   });
 }

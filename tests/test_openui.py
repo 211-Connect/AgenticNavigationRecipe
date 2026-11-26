@@ -79,7 +79,7 @@ async def test_the_golden_files_are_what_the_agent_writes():
     wanted["veteran_home"] = s.tool_calls("show_resources")[0]["args"]["ui"] + "\n"
     # The walker is the hospital's last need: its place, then two taps on Next need.
     s = Session()
-    for words in (user_text("hospital"), "98101"):
+    for words in (user_text("hospital"), "99201"):
         await s.say(words)
     await s.next_need()
     await s.next_need()

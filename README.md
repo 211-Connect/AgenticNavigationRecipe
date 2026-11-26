@@ -140,7 +140,14 @@ lines, rent and utility programs) needs no place.
    next run's input: `actions` and `taps` in shared state. A follow-up group goes when
    every question in it has an answer, or on "Send my answers". Words typed in the
    own-words box are a new message, so triage runs on them.
-5. **Emergency answers are code.** "Yes, I am in danger" sets `danger`: every later search
+5. **The safety question is asked once a conversation.** Triage still sends every typed
+   message to V2, which sends its question again even for a ZIP code (seen live on
+   2026-11-26). Once the person has answered or skipped it, code does not draw it again.
+   "Yes, I am in danger" still sets `U-0` and the hotlines, and the model can still send
+   `immediate_danger`.
+6. **Follow-ups are asked once.** Code drops a follow-up that asks where the person is (the
+   place card does that) or repeats a question already asked.
+7. **Emergency answers are code.** "Yes, I am in danger" sets `danger`: every later search
    sends `urgency=U-0`, and V2's hotline card closes the question (its `replaces` field).
    "No, I am safe…" sets the urgency of needs that had none. A skip costs no model call.
 
@@ -397,9 +404,28 @@ What a fork changes:
   where sign-in and rate limits go.
 - **Another client** only has to read them and know the five UI tool names.
 
-## Search results: an OpenUI carousel
+## Search results: one list per need, edited in place
 
-Search results are shown as a carousel of options, one carousel per need. The person picks an
+The page shows results as **one prioritized list per need**, beside the map (on a phone, the
+Results view: the map above the list). It is not drawn in the chat. The agent edits it:
+`present_plan`'s `service_ids` set the need's `shown` list, best first, from the pool of
+every hit for that need so far (`candidates`, newest search first). A new search adds to
+the pool; it does not wipe it.
+
+- The list is drawn from shared state, keyed by service, so a new search reorders or adds
+  to it in place: nothing jumps while the person adds services, and no service is listed
+  twice. A service just added to the list says "New" for a few seconds.
+- Code draws `show_resources` only when a need's list changed. The chat shows it as one
+  line, "Your list for … : 5 services, best first", with **See the list**.
+- The active need's list is on top, numbered; the map's circles carry the same numbers.
+  Needs that wait are named; needs that are done fold away, their lists still usable.
+
+The `show_resources` call still carries the OpenUI carousel below, for a client that wants
+cards in the chat; this page does not draw it there.
+
+### The OpenUI carousel (in the contract)
+
+Search results are described as a carousel of options, one carousel per need. The person picks an
 option to see its card, then adds it to the plan, dismisses it, calls, or gets directions.
 Each option says why it is there, from V2's `matched_needs`: "Covers all 2 of your needs".
 

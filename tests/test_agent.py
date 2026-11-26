@@ -105,12 +105,12 @@ async def test_a_zip_code_is_set_at_once_and_needs_no_lookup():
     assert s.calls("search") == []
     (asked,) = s.tool_calls("ask_place")
     assert (asked["args"]["need_code"], asked["args"]["kind"]) == ("N-DLC-01", "comes_to_you")
-    await s.say("98101")
+    await s.say("99201")
     assert s.calls("place_lookup") == []
-    assert s.plan.place.region == ["zip:98101"] and s.plan.place.geometry
+    assert s.plan.place.region == ["zip:99201"] and s.plan.place.geometry
     # A Region's centroid is not where the person is: no point to measure from.
     assert s.plan.place.coords is None
-    assert params(s.calls("search")[-1]["url"])["region"] == "zip:98101"
+    assert params(s.calls("search")[-1]["url"])["region"] == "zip:99201"
 
 
 async def test_search_without_a_place_never_asks_again():
@@ -469,3 +469,69 @@ async def test_a_model_that_writes_a_case_note_into_the_query_is_overruled(v2_mo
     (search,) = s.calls("search")
     assert params(search["url"])["query"] == "Food Stamps and WIC"
     assert "cannery" not in search["url"]
+
+
+# ---- asked once, listed once ----
+
+
+async def test_the_safety_question_is_asked_once_a_conversation():
+    s = Session()
+    await s.say(user_text("unsafe"))
+    await s.tap_emergency("U-2")
+    drawn = len(s.tool_calls("ask_emergency"))
+    # V2 sends its question again for the next words (live, it does even for a ZIP code).
+    await s.say(user_text("dialysis"))
+    assert len(s.calls("emergency_check")) == 2  # still checked: V2 sees every message
+    assert len(s.tool_calls("ask_emergency")) == drawn  # but not drawn again
+
+
+async def test_a_skipped_safety_question_is_not_asked_again_either():
+    s = Session()
+    await s.say(user_text("unsafe"))
+    await s.tap_emergency(None)
+    await s.say(user_text("dialysis"))
+    assert len(s.tool_calls("ask_emergency")) == 1
+
+
+async def test_follow_ups_about_the_place_or_asked_before_are_dropped():
+    first = "\n".join([
+        "root = FollowUps([q1, q2], w)",
+        'q1 = Question("Does she live alone?", [c1, c2], false)',
+        'q2 = Question("Where does your mom live?", [c3, c4], false)',
+        'c1 = Choice("Yes", "alone")', 'c2 = Choice("No", "not_alone")',
+        'c3 = Choice("In the city", "city")', 'c4 = Choice("Out of town", "town")',
+        "w = OwnWords()",
+    ])
+    again = first.replace("[q1, q2]", "[q1]").replace('q2 = Question("Where does your mom live?", [c3, c4], false)\n', "")
+    model = script(WIC, [call("ask_followups", program=first)], [call("ask_followups", program=again)],
+                   [call("present_plan", message="Ok.", service_ids=[])])
+    s = Session(model=model)
+    await s.say(WIC, care_plan=NO_PLACE)
+    (drawn,) = s.tool_calls("show_followups")
+    assert [q["stem"] for q in drawn["args"]["questions"]] == ["Does she live alone?"]
+    results = [m.content for m in (await s.state())["scratch"] if m.type == "tool"]
+    assert "1 dropped" in results[0] and results[1].startswith("dropped")
+
+
+async def test_one_list_per_need_edited_in_place_never_drawn_twice():
+    s = Session()
+    await s.say(user_text("veteran"))
+    (first,) = s.tool_calls("show_resources")
+    shown = s.plan.need("N-HOU-02").shown
+    assert shown == [r["id"] for r in first["args"]["resources"]]
+    # The same search again: the list did not change, so nothing new is drawn.
+    await s.say(user_text("veteran"))
+    assert len(s.tool_calls("show_resources")) == 1
+    assert s.plan.need("N-HOU-02").shown == shown
+
+
+async def test_present_plan_reorders_and_trims_the_list():
+    text = user_text("veteran")
+    case = SCENARIOS["veteran"]["turns"][0]["steps"][0]
+    model = script(text, case, [call("present_plan", message="Ok.",
+                                     service_ids=["fixture-004", "fixture-002", "fixture-004", "made-up"])])
+    s = Session(model=model)
+    await s.say(text)
+    assert s.plan.need("N-HOU-02").shown == ["fixture-004", "fixture-002"]
+    # The pool keeps the rest: the agent can put one back later.
+    assert len(s.plan.need("N-HOU-02").candidates) == 4

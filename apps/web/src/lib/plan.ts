@@ -26,6 +26,14 @@ export function splitNeeds(plan: CarePlan | undefined): { own: PlanNeed[]; guess
   };
 }
 
+/** The services of a need's list, in the agent's order (`need.shown`), from its pool. */
+export function listOf(need: PlanNeed | undefined, dismissed: string[] = []): Resource[] {
+  if (!need) return [];
+  const pool = new Map((need.candidates ?? []).map((c) => [c.id, c]));
+  const gone = new Set(dismissed);
+  return (need.shown ?? []).flatMap((id) => (pool.has(id) && !gone.has(id) ? [pool.get(id)!] : []));
+}
+
 function resourceLines(resource: Resource): string[] {
   return [
     `  - ${resource.name}${resource.organization ? ` (${resource.organization})` : ''}`,

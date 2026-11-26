@@ -1,10 +1,12 @@
 import type { CarePlan, PlanNeed, Resource } from '@care-plan/ui-types';
 
+import { listOf } from '@/lib/plan';
+
 /**
  * What the map draws, from the shared care plan. Pure, so it is tested without a map.
  *
- * - **This step**: the options for the need being worked on now (`care_plan.focus`), dark,
- *   as Norse draws the results on the list's page.
+ * - **This step**: the list for the need being worked on now (`care_plan.focus`), dark,
+ *   as Norse draws the results on the list's page. Each knows its place on the list.
  * - **In your plan**: services the person added for any need, light, as Norse draws the
  *   results on other pages.
  * - **The area**: the Region the person gave (its GeoJSON outline from the Regions API).
@@ -26,6 +28,8 @@ export type MapService = {
   needLabel: string;
   inPlan: boolean;
   tone: MapTone;
+  /** Its number on the list, for this step's services. */
+  rank?: number;
 };
 
 export type MapSite = {
@@ -75,7 +79,7 @@ export function mapData(plan: CarePlan | undefined): MapData {
   const added = new Set((plan.needs ?? []).flatMap((n) => (n.resources ?? []).map((r) => r.id)));
   const services = new Map<string, { resource: Resource; service: MapService }>();
 
-  const put = (resource: Resource, need: PlanNeed, tone: MapTone) => {
+  const put = (resource: Resource, need: PlanNeed, tone: MapTone, rank?: number) => {
     if (dismissed.has(resource.id) || !isCoordinate(resource.coords)) return;
     const known = services.get(resource.id);
     // A service that is both an option now and in the plan is drawn as an option.
@@ -94,12 +98,13 @@ export function mapData(plan: CarePlan | undefined): MapData {
         needLabel: need.label,
         inPlan: added.has(resource.id),
         tone,
+        rank,
       },
     });
   };
 
   const step = stepNeed(plan);
-  for (const resource of step?.candidates ?? []) put(resource, step!, 'step');
+  listOf(step, plan.dismissed ?? []).forEach((resource, i) => put(resource, step!, 'step', i + 1));
   for (const need of plan.needs ?? []) for (const resource of need.resources ?? []) put(resource, need, 'plan');
 
   const sites = new Map<string, MapSite>();

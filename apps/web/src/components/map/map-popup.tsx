@@ -44,7 +44,9 @@ function ServicePopup({ service }: { service: MapService }) {
       </div>
       <Location address={service.address} distance={service.distance} />
       <p className="text-xs text-muted-foreground">
-        {service.tone === 'step' ? `An option for ${service.needLabel.toLowerCase()}` : `In your plan: ${service.needLabel}`}
+        {service.tone === 'step'
+          ? `${service.rank ? `#${service.rank} on your list for` : 'An option for'} ${service.needLabel.toLowerCase()}`
+          : `In your plan: ${service.needLabel}`}
       </p>
       <div className="flex flex-col gap-2">
         <AddButton service={service} />

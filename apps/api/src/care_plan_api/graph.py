@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import uuid
 from typing import Annotated, Any, TypedDict
 
@@ -144,6 +145,8 @@ NOTHING_MESSAGE = "I have not found services yet. Tell me a little more about wh
 WRAP_UP_MESSAGE = ("That is every need you told me about. Your plan holds what you added. "
                    "Tell me if there is anything else.")
 PLACE_OPTIONS = 5
+#: The most services one need's list holds.
+MAX_SHOWN = 10
 
 
 class AgentState(TypedDict, total=False):
@@ -181,6 +184,8 @@ class AgentState(TypedDict, total=False):
     place_options: dict[str, dict[str, Any]]
     #: Needs code already asked "Where should I look?" for.
     place_asked: list[str]
+    #: The person answered (or skipped) V2's safety question. It is not asked again.
+    safety_answered: bool
 
 
 class SharedOutput(TypedDict, total=False):
@@ -229,6 +234,18 @@ def _question_payload(question: Question, url: str | None) -> QuestionPayload:
         hotlines=[Hotline(label=h.label, number=h.number) for h in hotlines_of(question)],
         v2_url=url,
     )
+
+
+#: A follow-up that asks where the person is: code's place card asks that.
+PLACE_QUESTION = re.compile(
+    r"\b(zip|postal|county|city|town|address|neighbou?rhood|what area|which area|your area|"
+    r"where (do|does|is|are) (you|she|he|they|your|her|his|their)\b[^?]*\b(live|living|stay|staying|located|based))",
+    re.IGNORECASE,
+)
+
+
+def _norm(stem: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9 ]", "", stem.lower()).split())
 
 
 def _trigger_key(state: AgentState, plan: CarePlan) -> str | None:
@@ -385,6 +402,7 @@ def build_graph(
             else:
                 plan = apply_action(plan, action)
         answers = list(state.get("answers") or [])
+        safety_answered = bool(state.get("safety_answered"))
         options = state.get("place_options") or {}
         v2_calls = list(state.get("v2_calls") or [])
         followups = state.get("followups") or {}
@@ -396,6 +414,7 @@ def build_graph(
             except ValidationError:
                 continue
             if tap.kind == "emergency":
+                safety_answered = True
                 options = {o["value"]: o["label"] for o in (triaged or {}).get("options", [])}
                 value = next((v for v in tap.picked if v in URGENCY_CODES), None)
                 if tap.skipped or value is None:
@@ -431,6 +450,7 @@ def build_graph(
             "answers": answers,
             "tap_values": tap_values,
             "trigger": trigger,
+            "safety_answered": safety_answered,
             # A new run of the loop starts clean.
             "scratch": [],
             "steps": 0,
@@ -499,7 +519,9 @@ def build_graph(
                             total=total_of(response), weak_match=response.weak_match,
                             turn=turn).model_dump())
         question = emergency_question_of(response)
-        if question is None:
+        # Asked once: after an answer, V2 still sees every message, but its question (which it
+        # sends again even for a ZIP code) is not drawn again. "Yes, I am in danger" stays U-0.
+        if question is None or state.get("safety_answered"):
             return {"v2_calls": calls}
         payload = _question_payload(question, result.url)
         drawn = await _draw(ASK_EMERGENCY, payload.model_dump(), config)
@@ -639,11 +661,17 @@ def build_graph(
             if ids is None:
                 if need.code not in found:
                     continue
-                resources = need.candidates
+                # The newest results first, then what the list already held.
+                order = [c.id for c in need.candidates][:MAX_SHOWN]
             else:
-                resources = sorted((c for c in need.candidates if c.id in ids), key=lambda c: ids.index(c.id))
-            if not resources:
+                pool = {c.id for c in need.candidates}
+                order = list(dict.fromkeys(i for i in ids if i in pool))[:MAX_SHOWN]
+            # One list per need, edited in place: no change, nothing new to draw.
+            if not order or order == need.shown:
                 continue
+            need.shown = order
+            by_id = {c.id: c for c in need.candidates}
+            resources = [by_id[i] for i in order]
             call = next((c for c in reversed(calls) if c.url == need.v2_url), None)
             total = call.total if call else None
             args = ShowResourcesArgs(
@@ -857,7 +885,7 @@ def build_graph(
                                          replaces=triaged["id"] if triaged else None)
                 page += await _draw(SHOW_EMERGENCY, card.model_dump(), config)
                 hotline_turn = turn
-            elif not plan.danger and payload.options and triaged is None:
+            elif not plan.danger and payload.options and triaged is None and not state.get("safety_answered"):
                 page += await _draw(ASK_EMERGENCY, payload.model_dump(), config)
                 triaged = payload.model_dump()
 
@@ -879,6 +907,15 @@ def build_graph(
                 reason = error.errors()[:2] if isinstance(error, ValidationError) else str(error)
                 results[call["id"]] = f"dropped, nothing was shown: {reason}"
                 continue
+            # Code asks for the place itself, and a question is asked once a conversation.
+            asked = {_norm(q["stem"]) for q in followups.values()}
+            kept = [q for q in parsed.questions if not PLACE_QUESTION.search(q.stem) and _norm(q.stem) not in asked]
+            if not kept:
+                results[call["id"]] = ("dropped, nothing was shown: code asks for the place itself, "
+                                       "and a question already asked is never asked again")
+                continue
+            dropped_q = len(parsed.questions) - len(kept)
+            parsed.questions = kept
             drawn_questions = []
             for question in parsed.questions:
                 qid = f"fq-{len(followups) + 1}"
@@ -892,7 +929,8 @@ def build_graph(
             page += await _draw(SHOW_FOLLOWUPS, args.model_dump(), config)
             questions += len(drawn_questions)
             results[call["id"]] = ("shown: " + ", ".join(q.id for q in drawn_questions)
-                                   + ". The answers come back on a later turn.")
+                                   + ". The answers come back on a later turn."
+                                   + (f" {dropped_q} dropped: about the place, or asked before." if dropped_q else ""))
 
         # 4. Present: the cards, then the model's sentences. This ends the turn.
         for call in named(PRESENT)[:1]:
@@ -941,8 +979,9 @@ def build_graph(
         found = list(state.get("found") or [])
         calls = [V2Call.model_validate(c) for c in state.get("v2_calls") or []]
         cards, _ = await _present(plan, None, found, calls, config)
-        text = FALLBACK_MESSAGE if cards else NOTHING_MESSAGE
-        return {"messages": [*cards, await _say(text, config)], "presented": True}
+        text = FALLBACK_MESSAGE if cards or found else NOTHING_MESSAGE
+        return {"messages": [*cards, await _say(text, config)], "presented": True,
+                "care_plan": plan.model_dump()}
 
     builder = StateGraph(AgentState, output_schema=SharedOutput)
     builder.add_node("route", route)

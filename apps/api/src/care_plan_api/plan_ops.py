@@ -30,6 +30,8 @@ URGENCY_ORDER = ["U-0", "U-1", "U-2", "U-3", "U-4", "U-X"]
 #: Origins the agent may send as `needs=`. A V2 guess is shown, never sent back as confirmed.
 SENDABLE = ("model", "answer")
 MAX_CANDIDATES = 9
+#: Hits kept per need across searches: the pool the agent's list is drawn from.
+MAX_POOL = 24
 
 
 def _note(item: CodeDetail, turn: int) -> CodeNote:
@@ -251,9 +253,12 @@ def file_results(
         covering = [h for h in hits if h.matched_needs and code in h.matched_needs]
         chosen = covering or hits
         candidates = [resource_from_hit(h, origin) for h in chosen[:MAX_CANDIDATES]]
-        if [c.id for c in candidates] != [c.id for c in need.candidates] or need.v2_url != url:
+        if [c.id for c in candidates] != [c.id for c in need.candidates[: len(candidates)]] or need.v2_url != url:
             changed.append(code)
-        need.candidates = candidates
+        # A new search adds to the pool, newest first; it does not wipe what was found.
+        new_ids = {c.id for c in candidates}
+        kept = [c for c in need.candidates if c.id not in new_ids and c.id not in plan.dismissed]
+        need.candidates = (candidates + kept)[:MAX_POOL]
         need.query = query
         need.v2_url = url
         if code in echo:
@@ -273,6 +278,7 @@ def apply_action(plan: CarePlan, action: Action) -> CarePlan:
             plan.dismissed.append(rid)
         for need in plan.needs:
             need.candidates = [c for c in need.candidates if c.id != rid]
+            need.shown = [i for i in need.shown if i != rid]
         return plan
     targets = [n for n in plan.needs if action.need_code in (None, n.code)]
     for need in targets:

@@ -93,8 +93,11 @@ class PlanNeed(BaseModel):
     query: str | None = None
     #: The exact V2 URL the candidates came from. It holds no key.
     v2_url: str | None = None
-    #: Latest hits whose `matched_needs` holds the code. Shown as cards.
+    #: Every hit for this need so far, newest search first (the pool the list is drawn from).
     candidates: list[Resource] = Field(default_factory=list)
+    #: The person's list for this need: candidate ids, best first. The agent edits it with
+    #: present_plan; the page draws it in place, so a service is never shown twice.
+    shown: list[str] = Field(default_factory=list)
     #: Resources the person added from a card.
     resources: list[Resource] = Field(default_factory=list)
     #: V2's echo for the need and for its urgency.

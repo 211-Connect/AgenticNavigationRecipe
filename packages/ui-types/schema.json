@@ -505,6 +505,13 @@
           "title": "Resources",
           "type": "array"
         },
+        "shown": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Shown",
+          "type": "array"
+        },
         "status": {
           "default": "waiting",
           "enum": [

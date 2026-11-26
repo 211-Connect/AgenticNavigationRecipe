@@ -1,9 +1,9 @@
 'use client';
 
 import { CopilotChat, CopilotKitProvider, useAgent, useRenderTool } from '@copilotkit/react-core/v2';
-import { ClipboardList, Map as MapIcon, MessageSquare, SquarePen } from 'lucide-react';
+import { ClipboardList, ListOrdered, MessageSquare, SquarePen } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { z } from 'zod';
 
 import type { AskPlaceArgs, QuestionPayload, ShowEmergencyArgs, ShowFollowupsArgs, ShowResourcesArgs } from '@care-plan/ui-types';
@@ -13,11 +13,11 @@ import { CarePlanCard } from '@/components/care-plan-card';
 import { EmergencyBox, EmergencyCard } from '@/components/emergency-box';
 import { NeedSteps } from '@/components/need-steps';
 import { QuestionCard } from '@/components/question-card';
-import { ResourceResults } from '@/components/resource-results';
+import { ResultsList } from '@/components/results-list';
+import { ResultsUpdate, ShowResultsContext } from '@/components/results-update';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { mapData } from '@/lib/map-data';
-import { splitNeeds } from '@/lib/plan';
+import { listOf, splitNeeds } from '@/lib/plan';
 import { STARTERS } from '@/lib/starters';
 import { AGENT_ID, CarePlanProvider, useCarePlan } from '@/lib/use-care-plan';
 import { cn } from '@/lib/utils';
@@ -73,7 +73,8 @@ function AgentUi() {
     {
       name: 'show_resources',
       parameters: z.custom<ShowResourcesArgs>(),
-      render: ({ parameters }) => <ResourceResults args={parameters ?? {}} />,
+      // The cards are in the results list; the chat keeps one line saying it changed.
+      render: ({ parameters }) => <ResultsUpdate args={parameters ?? {}} />,
     },
     [],
   );
@@ -141,16 +142,16 @@ function Starters() {
   );
 }
 
-/** True from Tailwind's md breakpoint up. Starts false: the phone layout is the default. */
-function useIsWide() {
+/** True from a breakpoint up (md: 48rem, xl: 80rem). Starts false: the phone layout is the default. */
+function useMinWidth(rem: number) {
   const [wide, setWide] = useState(false);
   useEffect(() => {
-    const query = window.matchMedia('(min-width: 48rem)');
+    const query = window.matchMedia(`(min-width: ${rem}rem)`);
     const update = () => setWide(query.matches);
     update();
     query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
-  }, []);
+  }, [rem]);
   return wide;
 }
 
@@ -205,19 +206,22 @@ function PlanSheet() {
   );
 }
 
-type View = 'chat' | 'map';
+type View = 'chat' | 'results';
 
 /**
- * On a phone the chat and the map take turns with the whole screen. The map button counts
- * the options on it for the need being worked on, so new pins show up from the chat.
+ * On a phone the chat and the results (the map above the list) take turns with the whole
+ * screen. The results button counts the active need's list, so a change shows from the chat.
  */
 function ViewToggle({ view, onView }: { view: View; onView: (view: View) => void }) {
   const { plan } = useCarePlan();
-  const options = useMemo(() => mapData(plan).sites.filter((s) => s.tone === 'step').length, [plan]);
+  const options = useMemo(() => {
+    const active = plan?.needs?.find((n) => n.code === plan.focus) ?? plan?.needs?.find((n) => n.code === 'N-X');
+    return listOf(active, plan?.dismissed ?? []).length;
+  }, [plan]);
   const item = (value: View, label: string, icon: React.ReactNode, badge?: number) => (
     <button
       type="button"
-      aria-label={badge ? `${label}, ${badge} on the map` : label}
+      aria-label={badge ? `${label}, ${badge} on the list` : label}
       aria-pressed={view === value}
       data-testid={`view-${value}`}
       onClick={() => onView(value)}
@@ -238,7 +242,7 @@ function ViewToggle({ view, onView }: { view: View; onView: (view: View) => void
   return (
     <div role="group" aria-label="Show" className="flex shrink-0 rounded-lg bg-muted p-0.5" data-testid="view-toggle">
       {item('chat', 'Chat', <MessageSquare className="size-4" aria-hidden="true" />)}
-      {item('map', 'Map', <MapIcon className="size-4" aria-hidden="true" />, view === 'chat' ? options : 0)}
+      {item('results', 'Results', <ListOrdered className="size-4" aria-hidden="true" />, view === 'chat' ? options : 0)}
     </div>
   );
 }
@@ -272,8 +276,13 @@ function NewChatButton({ onNewChat }: { onNewChat: () => void }) {
 }
 
 export function CarePlanApp() {
-  const wide = useIsWide();
+  const wide = useMinWidth(48);
+  const xl = useMinWidth(80);
   const [view, setView] = useState<View>('chat');
+  const showResults = useCallback(() => {
+    if (!wide) setView('results');
+    document.getElementById('results-pane')?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [wide]);
   // A new chat is a new conversation thread on the agent server too, not only an empty
   // screen: the old care plan must not come back. Giving the provider a new key drops the
   // agent with its thread, its messages and its shared state, and builds a fresh one.
@@ -287,6 +296,7 @@ export function CarePlanApp() {
       enableInspector={false}
     >
       <CarePlanProvider>
+        <ShowResultsContext.Provider value={showResults}>
         <AgentUi />
         <div className="mx-auto flex h-dvh max-w-[96rem] flex-col pt-[env(safe-area-inset-top)]">
           <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2 md:py-3">
@@ -297,18 +307,26 @@ export function CarePlanApp() {
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <NewChatButton onNewChat={() => setChat((n) => n + 1)} />
+              <NewChatButton
+                onNewChat={() => {
+                  setChat((n) => n + 1);
+                  setView('chat'); // a new conversation starts in the chat
+                }}
+              />
               {!wide && <ViewToggle view={view} onView={setView} />}
               <PlanSheet />
             </div>
           </header>
           <NeedSteps />
+          {/*
+            Phone: chat or results (the map above the list), one at a time, both mounted.
+            md: chat | map above the list.  xl: chat | list | map, as Norse lays out search.
+          */}
           <div className="flex min-h-0 flex-1">
-            {/* Both stay mounted on a phone: the chat keeps its scroll and the map its view. */}
             <main
               className={cn(
                 'min-h-0 min-w-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)]',
-                !wide && view === 'map' ? 'hidden' : 'flex',
+                !wide && view === 'results' ? 'hidden' : 'flex',
               )}
               aria-label="Chat"
             >
@@ -317,18 +335,32 @@ export function CarePlanApp() {
                 <CopilotChat agentId={AGENT_ID} className="h-full" />
               </div>
             </main>
-            <section
-              aria-label="Map"
-              data-testid="map-pane"
+            <div
+              data-testid="results-pane-wrap"
               className={cn(
-                'min-h-0',
-                wide ? 'w-[44%] shrink-0 border-l border-border' : view === 'map' ? 'flex-1 pb-[env(safe-area-inset-bottom)]' : 'hidden',
+                'min-h-0 flex-col border-border',
+                !wide ? (view === 'results' ? 'flex flex-1' : 'hidden') : xl ? 'flex w-[62%] flex-row border-l' : 'flex w-[50%] border-l',
               )}
             >
-              <CarePlanMap />
-            </section>
+              <section
+                aria-label="Map"
+                data-testid="map-pane"
+                className={cn('min-h-0 shrink-0', xl ? 'order-2 h-full flex-1 border-l border-border' : 'h-[38%] border-b border-border')}
+              >
+                <CarePlanMap />
+              </section>
+              <section
+                id="results-pane"
+                aria-label="Results"
+                data-testid="results-pane"
+                className={cn('min-h-0 overflow-y-auto pb-[env(safe-area-inset-bottom)]', xl ? 'order-1 w-[26rem] shrink-0' : 'flex-1')}
+              >
+                <ResultsList />
+              </section>
+            </div>
           </div>
         </div>
+        </ShowResultsContext.Provider>
       </CarePlanProvider>
     </CopilotKitProvider>
   );

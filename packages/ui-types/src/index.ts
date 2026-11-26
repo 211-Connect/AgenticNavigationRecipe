@@ -234,6 +234,7 @@ export interface PlanNeed {
   origin?: 'model' | 'answer' | 'v2_inferred';
   query?: string | null;
   resources?: Resource[];
+  shown?: string[];
   status?: 'waiting' | 'active' | 'done';
   turn?: number;
   urgency?: 'U-0' | 'U-1' | 'U-2' | 'U-3' | 'U-4' | 'U-X';

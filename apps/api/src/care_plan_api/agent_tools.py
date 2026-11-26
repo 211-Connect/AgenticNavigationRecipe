@@ -53,8 +53,10 @@ class PresentArgs(BaseModel):
     message: str = Field(description="One or two short sentences to the person.")
     service_ids: list[str] | None = Field(
         default=None,
-        description="Ids from the search results, best first. Leave out to show everything "
-        "found this turn. An empty list shows no new cards.",
+        description="The person's list for the active need: ids from the search results, best "
+        "first, at most 10. It replaces the list on the page, so keep the ones that still fit "
+        "and leave out the ones that no longer do. Leave out to list the newest results first. "
+        "An empty list keeps the list as it is.",
     )
 
 

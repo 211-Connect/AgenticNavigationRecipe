@@ -17,6 +17,7 @@ const plan: CarePlan = {
     },
     {
       code: 'N-WRK-01', label: 'Finding a Job', status: 'active',
+      shown: ['job-1', 'job-2', 'gone', 'nowhere'],
       candidates: [
         resource('job-1', [-122.33, 47.58]),
         resource('job-2', [-122.33, 47.58]),
@@ -39,6 +40,12 @@ describe('the map, from the care plan', () => {
     const tones = Object.fromEntries(data.sites.map((s) => [s.services.map((x) => x.id).join('+'), s.tone]));
     expect(tones).toEqual({ 'job-1+job-2': 'step', 'rent-1': 'plan' });
     expect(data.sites.find((s) => s.tone === 'plan')!.services[0].inPlan).toBe(true);
+  });
+
+  it("draws only what is on the active need's list, with its place on the list", () => {
+    const data = mapData({ ...plan, needs: plan.needs!.map((n) => (n.code === 'N-WRK-01' ? { ...n, shown: ['job-2'] } : n)) });
+    const step = data.sites.find((s) => s.tone === 'step')!;
+    expect(step.services.map((s) => [s.id, s.rank])).toEqual([['job-2', 1]]);
   });
 
   it('leaves out dismissed services and ones with no location', () => {
