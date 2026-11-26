@@ -95,6 +95,204 @@ The toggle in the header sets the mode for the next message.
 When the model is not confident about any need, agent-led mode falls back to relay for that
 message: only a query goes, and V2's own question asks.
 
+## Planned: the next flow
+
+**Status: agreed on 2026-11-26, not built yet.** Everything above describes the code as it is.
+When this is built, it replaces "How a turn works" and "Two modes", and the README is
+rewritten to match.
+
+### What was decided
+
+- **One path: agent-led.** The mode toggle, `mode` in shared state and `DEFAULT_MODE` go.
+  When the model is not confident about any need, it still sends only a query and relays
+  V2's question, as agent-led does today.
+- **The person hears back at once.** A short reply streams before any search runs.
+- **The emergency check runs first.** It starts the moment a message arrives, beside the
+  model, so a danger popup never waits for the model.
+- **The model asks follow-ups in its own words,** as tap-to-answer buttons in OpenUI. A
+  typed answer always works too.
+- **The model decides when to search,** at any step, as a tool call.
+- **Case notes and services line up.** Every case note is met by a service that addresses
+  it, or is shown as still open.
+- **Services come in bundles:** services near each other that together cover the person's
+  needs.
+- **Taps made during a run are held** until the run ends, then sent as the next run's input.
+- **Place comes from the Regions API** with the same V2 key. See "Place" below.
+
+### The graph
+
+```
+START ─► route
+          ├─ card tap ───────► apply_actions ──────────────────────────► END   (no model)
+          ├─ held taps ──────► agent                                          (no triage: no new words)
+          └─ new message ───► fan_out
+                                ├─ ack      same model, small prompt, streamed
+                                ├─ triage   V2: the person's own words, no urgency, limit=1
+                                └─ agent ◄────────────────┐
+                                     │  same model, tools: │
+                                     │   update_case       │
+                                     │   ask_followups     │
+                                     │   find_place        │
+                                     │   search_v2         │
+                                     │   present_plan      │
+                                     ▼                     │
+                                   tools ──────────────────┘  until present_plan or a limit
+                                                                                     │
+                                                                                     ▼
+                                                                                    END
+
+triage says popup ─► the emergency popup shows at once, ahead of everything else
+typed answer      ─► a new message: triage runs on it
+```
+
+| Node | What it does | Model call |
+| --- | --- | --- |
+| `route` | Picks the branch from what arrived: a card tap, held taps, or a new message. | no |
+| `fan_out` | Starts `ack`, `triage` and `agent` together. | — |
+| `ack` | One or two short sentences that say the message was heard and what happens next: "That sounds hard. I'm looking for rent help near you now." | yes, streamed |
+| `triage` | The V2 emergency check (below). A popup or a soft card shows the moment it returns. | no |
+| `agent` | A tool loop. It fills the case, asks, searches and presents. | yes |
+| `apply_actions` | Add, Dismiss, Remove from a card, as today. | no |
+
+### The agent's tools
+
+| Tool | What the model sends | What code does |
+| --- | --- | --- |
+| `update_case` | Needs, urgency per need, characteristics, barriers, case notes, a short summary. | Checks every code against SUNE, gives each case note an id (`cn-1`), writes the care plan to shared state. |
+| `ask_followups` | 1 to 3 questions, as an OpenUI Lang program. | Parses it against the question library, drops it if anything is outside the library, and draws it without blocking. |
+| `find_place` | The words the person used for a place: "King County", "98101". | Calls the Regions typeahead and returns up to 5 Regions. A pick goes to `update_case`. |
+| `search_v2` | Needs, one urgency, a query, a region. | Builds the URL, calls V2, keeps the hits with coords and `matched_needs`, and gives the model a short list back. |
+| `present_plan` | Bundles of service ids, each id with what it addresses and one plain reason. | Checks every id came from a V2 answer, works out distances, writes the bundle OpenUI from V2's data, and draws it. |
+
+Limits per turn: 4 V2 searches, 3 follow-up questions (not counting the emergency
+question), 6 model steps. A limit reached means the agent presents what it has.
+
+### The emergency check
+
+V2's emergency detection runs on every search: one ml-broker call scores needs, urgency and
+emergency from the `query` text. The rules engine shows the emergency question only when
+both hold (Norse-API `src/v2/rules/questions.ts`):
+
+1. the emergency band from the `query` text is popup or soft, and
+2. no `urgency` is in the URL. A caller `U-1` to `U-4` reads as "the person said they are
+   safe" and hides the question.
+
+The agent's own searches break both: the query is the model's 2 to 6 words, and the urgency
+is the model's guess. So `triage` is a call of its own, with the person's own words, no
+urgency, `clarify=never` and `limit=1`. It runs on every new typed message, from the
+start of the turn. Its answer is read only for the emergency question.
+
+- The emergency question and its hotlines come only from V2. The model never writes a
+  hotline, a safety instruction or a crisis question.
+- "Yes, I'm in danger" sets `danger`, and every later search sends `urgency=U-0`, as today.
+- For the V2 ADR (ISS-2493): V2 cannot tell an urgency the person confirmed from one an
+  agent guessed. A marker for "guessed", or a rule that only a confirmed urgency hides the
+  emergency question, would let one call do both jobs.
+
+### Follow-up questions
+
+- The model writes them as OpenUI Lang against a small library: `FollowUps`,
+  `Question(stem, options, multi)`, `Choice(label, value)`, `OwnWords()`.
+- Every question has an "In your own words" box. Typed text is a new message: triage runs
+  on it.
+- Plain words, short sentences, 2 to 5 choices. Questions never ask for immigration status
+  or identity.
+- They show while the search runs. Taps are held on the page and sent when the run ends,
+  as one input to the next run, which refines the plan.
+- Service cards stay written by code: every name, phone number and address is what V2 sent.
+
+### Case notes and services
+
+1. Each case note gets an id and is filed under one or more needs. A SUNE barrier or
+   characteristic code is added when one fits: "no car, bus only" is `E-BAR-ACCESS`.
+2. The model turns a note into search words that name the help, never the note itself:
+   "kids are 2 and 5" becomes "child care"; "works nights" becomes "evening hours". Code
+   still checks that no query repeats a case note.
+3. In `present_plan` each service says what it addresses:
+   `addresses: ["cn-1", "need:N-HOU-02"]`, with one plain reason.
+4. Code checks every id in `addresses` is real, and that every case note is either
+   addressed or marked "still looking". A note still open becomes the next question or
+   search.
+5. The plan shows "What you told us → what helps": one line per note, with its service or
+   "still looking".
+
+Whether a service really fits a note ("open evenings") is the model reading V2's
+description text. Code checks the ids, not the reading.
+
+### Bundles
+
+1. Code builds candidate bundles from every hit so far: sets of services that together
+   cover all needs and case notes, ranked by notes covered, then needs covered, then how
+   close together they are and how close to the person. A service that covers several
+   needs counts once.
+2. The model picks 2 or 3 and writes one plain sentence each: "These two are on the same
+   street. One helps with rent, one with food."
+3. Code draws them from V2's data.
+
+"Near you" needs a place. Without one, "near each other" still works from the services'
+own coords.
+
+### Place
+
+The Regions typeahead takes the V2 key through the gateway (Norse-API #380, on dev from
+2026-11-26):
+
+```
+GET {V2_BASE_URL}/v1/internal/regions?q=king&types=county&states=WA
+x-api-key: <your V2 key>
+```
+
+It answers `{ items: [{ id, type, name, state, centroid }] }`, and the `id` goes into
+`region=` on search. The agent server makes the call; the browser never sees the key. A
+5-digit ZIP needs no lookup: it is `zip:98101`.
+
+- ZIP centroids on dev are not reliable: on 2026-11-26 every `981xx` ZIP had the same
+  point, the middle of King County. Distance is measured from the person's coordinates or
+  the Region's outline, not from a ZIP centroid.
+- The route is under `/internal/`. If the gateway ever blocks `/internal/*` (ISS-1887),
+  it has to leave `/internal/regions` open.
+
+### Speed
+
+The ack is short, so the time to its first word is what the person feels. From OpenRouter's
+latency guide:
+
+- Every call in a conversation sends the same `session_id` (the thread id), so OpenRouter
+  keeps it on the provider holding the warm prompt cache.
+- The fixed part of each prompt comes first and does not change: instructions and the SUNE
+  catalogue, then the conversation.
+- `provider: {preferred_max_latency: {p90: 2.5}}` sits beside `data_collection: "deny"`.
+  It is a preference, so a busy hour never fails a call.
+- The model name is the same on every call: no `:nitro`, no fixed `provider.order`. Either
+  breaks the provider pinning.
+- `data_collection: "deny"` leaves fewer providers and can cost some speed. It stays.
+- To check before relying on it: whether Anthropic models need `cache_control` markers
+  for OpenRouter to cache their prompts.
+
+### What changes from today's guarantees
+
+| Today | Next |
+| --- | --- |
+| V2 picks the questions. | The model asks. V2 asks only the emergency question, and it comes first. |
+| OpenUI is written by code, never by the model. | Still true for service cards. Questions are written by the model, inside a small library. |
+| No case note ever reaches a search query. | Still true. Notes shape the search through the words the model picks and the codes it records. |
+| Behaviour is the same on every model. | Triage, hotlines, `U-0` and the service-id checks are plain code on every model. How well it asks and bundles depends on the model. |
+| Two modes. | One: agent-led. |
+
+### Build order
+
+1. **Ack and triage.** `fan_out`, the streamed ack, triage at the start of the turn. Remove
+   the mode toggle and relay mode.
+2. **The agent loop and `ask_followups`.** Tools, the question library, held taps.
+3. **Place.** `find_place` over the Regions typeahead.
+4. **Case notes and bundles.** `addresses`, the coverage check, bundle ranking, the
+   "What you told us" view.
+5. **A simpler page.** One message box, the plan as "what you told us → what helps", and the
+   developer details (V2 URLs, intent echoes, codes) behind a "Developer view" switch.
+
+Each step keeps `make test` and `make test-e2e` green with no keys, using the scripted
+model and recorded V2 answers.
+
 ## The AG-UI contract
 
 | Feature | AG-UI event | Agent side | Page side |
