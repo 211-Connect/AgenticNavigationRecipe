@@ -1,0 +1,23 @@
+{
+  "name": "v2-care-plan-demo",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "22"
+    },
+    "ghcr.io/va-h/devcontainers-features/uv:1": {}
+  },
+  "postCreateCommand": "corepack enable && make install",
+  "forwardPorts": [
+    3000,
+    8000
+  ],
+  "portsAttributes": {
+    "3000": {
+      "label": "web"
+    },
+    "8000": {
+      "label": "agent server (AG-UI)"
+    }
+  }
+}

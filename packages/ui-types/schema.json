@@ -1,0 +1,1052 @@
+{
+  "$defs": {
+    "Action": {
+      "description": "A tap on a card. Applied by a reducer node: no LLM call, no V2 call.",
+      "properties": {
+        "need_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Need Code"
+        },
+        "resource_id": {
+          "title": "Resource Id",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "add",
+            "dismiss",
+            "remove"
+          ],
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "resource_id"
+      ],
+      "title": "Action",
+      "type": "object"
+    },
+    "CarePlan": {
+      "properties": {
+        "access_word": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Access Word"
+        },
+        "case_notes": {
+          "items": {
+            "$ref": "#/$defs/CaseNote"
+          },
+          "title": "Case Notes",
+          "type": "array"
+        },
+        "characteristics": {
+          "items": {
+            "$ref": "#/$defs/CodeNote"
+          },
+          "title": "Characteristics",
+          "type": "array"
+        },
+        "danger": {
+          "default": false,
+          "title": "Danger",
+          "type": "boolean"
+        },
+        "dismissed": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Dismissed",
+          "type": "array"
+        },
+        "locale": {
+          "default": "en",
+          "title": "Locale",
+          "type": "string"
+        },
+        "needs": {
+          "items": {
+            "$ref": "#/$defs/PlanNeed"
+          },
+          "title": "Needs",
+          "type": "array"
+        },
+        "passed_needs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Passed Needs",
+          "type": "array"
+        },
+        "place": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Place"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "stance_direction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodeNote"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "stance_relationship": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CodeNote"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tenant_id": {
+          "default": "",
+          "title": "Tenant Id",
+          "type": "string"
+        }
+      },
+      "title": "CarePlan",
+      "type": "object"
+    },
+    "CaseNote": {
+      "description": "Only what no SUNE code holds. Never sent to V2.",
+      "properties": {
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "turn": {
+          "default": 0,
+          "title": "Turn",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "CaseNote",
+      "type": "object"
+    },
+    "CodeNote": {
+      "description": "One recorded SUNE code, with the turn it came from.",
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "sensitive": {
+          "default": false,
+          "title": "Sensitive",
+          "type": "boolean"
+        },
+        "turn": {
+          "default": 0,
+          "title": "Turn",
+          "type": "integer"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "code",
+        "label"
+      ],
+      "title": "CodeNote",
+      "type": "object"
+    },
+    "Hotline": {
+      "properties": {
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "number": {
+          "title": "Number",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "number"
+      ],
+      "title": "Hotline",
+      "type": "object"
+    },
+    "IntentEcho": {
+      "description": "V2's echo for one value: who set it, and whether V2 uses it or would ask.",
+      "properties": {
+        "confidence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "state": {
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "state"
+      ],
+      "title": "IntentEcho",
+      "type": "object"
+    },
+    "Place": {
+      "description": "A point or a region id, never a guessed radius.",
+      "properties": {
+        "coords": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Coords"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "region": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Region",
+          "type": "array"
+        }
+      },
+      "title": "Place",
+      "type": "object"
+    },
+    "PlanNeed": {
+      "properties": {
+        "barriers": {
+          "items": {
+            "$ref": "#/$defs/CodeNote"
+          },
+          "title": "Barriers",
+          "type": "array"
+        },
+        "candidates": {
+          "items": {
+            "$ref": "#/$defs/Resource"
+          },
+          "title": "Candidates",
+          "type": "array"
+        },
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "intent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IntentEcho"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "origin": {
+          "default": "model",
+          "enum": [
+            "model",
+            "answer",
+            "v2_inferred"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Query"
+        },
+        "resources": {
+          "items": {
+            "$ref": "#/$defs/Resource"
+          },
+          "title": "Resources",
+          "type": "array"
+        },
+        "turn": {
+          "default": 0,
+          "title": "Turn",
+          "type": "integer"
+        },
+        "urgency": {
+          "default": "U-X",
+          "enum": [
+            "U-0",
+            "U-1",
+            "U-2",
+            "U-3",
+            "U-4",
+            "U-X"
+          ],
+          "title": "Urgency",
+          "type": "string"
+        },
+        "urgency_intent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IntentEcho"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "v2_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "V2 Url"
+        }
+      },
+      "required": [
+        "code",
+        "label"
+      ],
+      "title": "PlanNeed",
+      "type": "object"
+    },
+    "QuestionAnswer": {
+      "description": "The resume value of an interrupt. A tap is applied as it is, with no LLM call.",
+      "properties": {
+        "other": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Other"
+        },
+        "picked": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Picked",
+          "type": "array"
+        },
+        "skipped": {
+          "default": false,
+          "title": "Skipped",
+          "type": "boolean"
+        }
+      },
+      "title": "QuestionAnswer",
+      "type": "object"
+    },
+    "QuestionOption": {
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "parameter": {
+          "enum": [
+            "needs",
+            "passed_needs",
+            "urgency"
+          ],
+          "title": "Parameter",
+          "type": "string"
+        },
+        "results_count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Results Count"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "value",
+        "parameter"
+      ],
+      "title": "QuestionOption",
+      "type": "object"
+    },
+    "QuestionPayload": {
+      "description": "A question from V2, relayed. The stem, options and hotlines are V2's own.",
+      "properties": {
+        "allow_other": {
+          "default": false,
+          "title": "Allow Other",
+          "type": "boolean"
+        },
+        "hotlines": {
+          "items": {
+            "$ref": "#/$defs/Hotline"
+          },
+          "title": "Hotlines",
+          "type": "array"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "emergency",
+            "question"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "multi_select": {
+          "default": false,
+          "title": "Multi Select",
+          "type": "boolean"
+        },
+        "none_of_these": {
+          "default": false,
+          "title": "None Of These",
+          "type": "boolean"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/QuestionOption"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "placement": {
+          "enum": [
+            "popup",
+            "before_results",
+            "with_results"
+          ],
+          "title": "Placement",
+          "type": "string"
+        },
+        "stem": {
+          "title": "Stem",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "emergency",
+            "urgency",
+            "need"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "v2_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "V2 Url"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "type",
+        "placement",
+        "stem"
+      ],
+      "title": "QuestionPayload",
+      "type": "object"
+    },
+    "Resource": {
+      "description": "One service at one location, as a card shows it. Built from a V2 hit's `_source`.",
+      "properties": {
+        "address": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Address"
+        },
+        "attribution": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attribution"
+        },
+        "coords": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Coords"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "directions_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Directions Url"
+        },
+        "distance_miles": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Distance Miles"
+        },
+        "email": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Email"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "matched_needs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Matched Needs",
+          "type": "array"
+        },
+        "maximum_age": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maximum Age"
+        },
+        "minimum_age": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minimum Age"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "organization": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Organization"
+        },
+        "phone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Phone"
+        },
+        "schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schedule"
+        },
+        "website": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Website"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "Resource",
+      "type": "object"
+    },
+    "SharedState": {
+      "description": "The agent state the page shares. The page writes only `actions` and `mode`.",
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "title": "Actions",
+          "type": "array"
+        },
+        "care_plan": {
+          "$ref": "#/$defs/CarePlan"
+        },
+        "mode": {
+          "default": "agent_led",
+          "enum": [
+            "agent_led",
+            "relay"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "v2_calls": {
+          "items": {
+            "$ref": "#/$defs/V2Call"
+          },
+          "title": "V2 Calls",
+          "type": "array"
+        }
+      },
+      "title": "SharedState",
+      "type": "object"
+    },
+    "ShowEmergencyArgs": {
+      "description": "The hotlines, exactly as V2 sent them. `popup` blocks the chat until closed.",
+      "properties": {
+        "hotlines": {
+          "items": {
+            "$ref": "#/$defs/Hotline"
+          },
+          "title": "Hotlines",
+          "type": "array"
+        },
+        "placement": {
+          "default": "popup",
+          "enum": [
+            "popup",
+            "before_results",
+            "with_results"
+          ],
+          "title": "Placement",
+          "type": "string"
+        },
+        "stem": {
+          "title": "Stem",
+          "type": "string"
+        },
+        "v2_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "V2 Url"
+        }
+      },
+      "required": [
+        "stem"
+      ],
+      "title": "ShowEmergencyArgs",
+      "type": "object"
+    },
+    "ShowResourcesArgs": {
+      "description": "One group of resource cards: the candidates for one need.",
+      "properties": {
+        "need_code": {
+          "title": "Need Code",
+          "type": "string"
+        },
+        "need_label": {
+          "title": "Need Label",
+          "type": "string"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Query"
+        },
+        "resources": {
+          "items": {
+            "$ref": "#/$defs/Resource"
+          },
+          "title": "Resources",
+          "type": "array"
+        },
+        "total": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Total"
+        },
+        "urgency": {
+          "title": "Urgency",
+          "type": "string"
+        },
+        "urgency_label": {
+          "title": "Urgency Label",
+          "type": "string"
+        },
+        "v2_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "V2 Url"
+        },
+        "weak_match": {
+          "default": false,
+          "title": "Weak Match",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "need_code",
+        "need_label",
+        "urgency",
+        "urgency_label"
+      ],
+      "title": "ShowResourcesArgs",
+      "type": "object"
+    },
+    "V2Call": {
+      "description": "One V2 call, so anyone can rerun it with their own key.",
+      "properties": {
+        "needs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Needs",
+          "type": "array"
+        },
+        "purpose": {
+          "enum": [
+            "search",
+            "emergency_check"
+          ],
+          "title": "Purpose",
+          "type": "string"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Query"
+        },
+        "status": {
+          "default": 200,
+          "title": "Status",
+          "type": "integer"
+        },
+        "total": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Total"
+        },
+        "turn": {
+          "default": 0,
+          "title": "Turn",
+          "type": "integer"
+        },
+        "urgency": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Urgency"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        },
+        "weak_match": {
+          "default": false,
+          "title": "Weak Match",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url",
+        "purpose"
+      ],
+      "title": "V2Call",
+      "type": "object"
+    }
+  },
+  "description": "The root the TypeScript types are generated from.",
+  "properties": {
+    "action": {
+      "$ref": "#/$defs/Action"
+    },
+    "answer": {
+      "$ref": "#/$defs/QuestionAnswer"
+    },
+    "question": {
+      "$ref": "#/$defs/QuestionPayload"
+    },
+    "show_emergency": {
+      "$ref": "#/$defs/ShowEmergencyArgs"
+    },
+    "show_resources": {
+      "$ref": "#/$defs/ShowResourcesArgs"
+    },
+    "state": {
+      "$ref": "#/$defs/SharedState"
+    }
+  },
+  "required": [
+    "state",
+    "show_resources",
+    "show_emergency",
+    "question",
+    "answer",
+    "action"
+  ],
+  "title": "UiContract",
+  "type": "object"
+}

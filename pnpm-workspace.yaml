@@ -1,0 +1,8 @@
+packages:
+  - apps/web
+  - packages/ui-types
+# pnpm asks which dependencies may run install scripts. esbuild needs its binary;
+# @scarf/scarf is install telemetry and is not needed.
+allowBuilds:
+  '@scarf/scarf': false
+  esbuild: true

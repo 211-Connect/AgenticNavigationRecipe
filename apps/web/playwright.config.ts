@@ -1,0 +1,34 @@
+import { defineConfig, devices } from '@playwright/test';
+
+// The browser tests run the whole stack with no keys: the agent server uses the scripted
+// model and recorded V2 answers (DEMO_OFFLINE=1). Ports differ from `make dev` on purpose,
+// so a test run never talks to a server you have open.
+const API_PORT = Number(process.env.E2E_API_PORT ?? 8123);
+const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 3123);
+
+export default defineConfig({
+  testDir: './e2e',
+  timeout: 60_000,
+  fullyParallel: false,
+  workers: 1,
+  reporter: [['list']],
+  use: { baseURL: `http://localhost:${WEB_PORT}`, trace: 'retain-on-failure' },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  webServer: [
+    {
+      command: `uv run uvicorn care_plan_api.server:app --port ${API_PORT}`,
+      cwd: '../..',
+      env: { DEMO_OFFLINE: '1' },
+      url: `http://localhost:${API_PORT}/health`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+    {
+      command: `pnpm exec next dev -p ${WEB_PORT}`,
+      env: { AGENT_URL: `http://localhost:${API_PORT}/agent` },
+      url: `http://localhost:${WEB_PORT}`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 180_000,
+    },
+  ],
+});

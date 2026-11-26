@@ -1,0 +1,36 @@
+@import 'tailwindcss';
+
+/* Theme colours are CSS variables, so a fork restyles the cards in one place.
+   The accent is `--brand`, not `--primary`: CopilotKit's chat sets its own `--primary`
+   inside the chat, and the cards are drawn there. */
+:root {
+  --background: hsl(0 0% 100%);
+  --foreground: hsl(0 0% 3.9%);
+  --card: hsl(0 0% 100%);
+  --muted: hsl(0 0% 96.1%);
+  --muted-foreground: hsl(0 0% 40%);
+  --border: hsl(0 0% 89.8%);
+  --brand: hsl(214 84% 36%);
+  --brand-foreground: hsl(0 0% 100%);
+  --ring: hsl(214 84% 36%);
+  --radius: 0.5rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-ring: var(--ring);
+  --radius-lg: var(--radius);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}

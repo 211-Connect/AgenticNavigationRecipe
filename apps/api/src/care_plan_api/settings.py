@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     v2_locale: str = "en"
 
     openrouter_api_key: str = ""
-    openrouter_model: str = "anthropic/claude-sonnet-4.5"
+    openrouter_model: str = "anthropic/claude-sonnet-5.5"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
 
     #: Scripted model and recorded V2 answers: the whole demo with no keys.
