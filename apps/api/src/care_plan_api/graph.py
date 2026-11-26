@@ -125,7 +125,9 @@ from .plan_ops import (
     advance,
     apply_action,
     apply_update,
+    SHOW_MORE,
     file_results,
+    params_from_url,
     place_gate,
     refocus,
     switch_focus,
@@ -149,10 +151,48 @@ PLACE_OPTIONS = 5
 MAX_SHOWN = 10
 
 
+def keep_known(old: dict[str, Any] | None, new: dict[str, Any] | None) -> dict[str, Any]:
+    """The care plan's reducer: the newest plan, without losing what the person told us.
+
+    The page sends its copy of the state with every run, and AG-UI takes it as the input. A
+    copy one step behind would put back an older plan: a place the person gave, a need they
+    named, would be gone. What code never takes away is kept from the plan already held:
+    the place (and that they declined one), the needs, who is searching, the facts about the
+    person, the case notes, danger. What code does take away (services added and removed,
+    dismissals, the lists) follows the newest plan.
+    """
+    if not old:
+        return new or {}
+    if not new:
+        return old
+    merged = dict(new)
+    if not merged.get("place") and old.get("place"):
+        merged["place"] = old["place"]
+    for flag in ("place_declined", "danger"):
+        if old.get(flag) and not merged.get(flag):
+            merged[flag] = True
+    for key in ("stance_direction", "stance_relationship", "access_word"):
+        if not merged.get(key) and old.get(key):
+            merged[key] = old[key]
+    for key, ident in (("characteristics", "code"), ("case_notes", "text"), ("passed_needs", None)):
+        have = list(merged.get(key) or [])
+        seen = {(item if ident is None else item.get(ident)) for item in have}
+        for item in old.get(key) or []:
+            if (item if ident is None else item.get(ident)) not in seen:
+                have.append(item)
+        merged[key] = have
+    needs = list(merged.get("needs") or [])
+    codes = {n.get("code") for n in needs}
+    # N-X (the search service's own group) is the one need code drops on purpose.
+    merged["needs"] = needs + [n for n in old.get("needs") or [] if n.get("code") not in codes and n.get("code") != "N-X"]
+    return merged
+
+
 class AgentState(TypedDict, total=False):
     messages: Annotated[list[AnyMessage], add_messages]
-    #: Shared with the page (see contract.SharedState).
-    care_plan: dict[str, Any]
+    #: Shared with the page (see contract.SharedState). Its reducer keeps what the person
+    #: told us when the page's copy is behind (see keep_known).
+    care_plan: Annotated[dict[str, Any], keep_known]
     actions: list[dict[str, Any]]
     taps: list[dict[str, Any]]
     v2_calls: list[dict[str, Any]]
@@ -384,11 +424,31 @@ def build_graph(
                             kind=place_kind(need.code) or "visit", stem=stem, note=note)
         return await _draw(ASK_PLACE, args.model_dump(), config)
 
+    async def _show_more(plan: CarePlan, need: PlanNeed, calls: list[dict[str, Any]], turn: int) -> None:
+        """The next page of the need's last search, same parameters: what is new joins the end
+        of its list, so nothing already there moves."""
+        params = params_from_url(need.v2_url or "", next_page=True)
+        try:
+            result = await v2.search(params)
+        except V2Error as error:
+            calls.append(V2Call(url=error.url, purpose="search", status=error.status, urgency=params.urgency,
+                                needs=[need.code], query=params.query, turn=turn).model_dump())
+            return
+        response = result.response
+        before = list(need.shown)
+        file_results(plan, [need.code], response, result.url, need.query)
+        fresh = [c.id for c in need.candidates if c.id not in before and c.id not in plan.dismissed]
+        need.shown = before + fresh[:SHOW_MORE]
+        calls.append(V2Call(url=result.url, purpose="search", urgency=params.urgency, needs=[need.code],
+                            query=params.query, total=total_of(response), weak_match=response.weak_match,
+                            turn=turn).model_dump())
+
     # ---- route: what arrived ----
 
     async def route(state: AgentState) -> dict[str, Any]:
         plan = refocus(plan_of(state))
         trigger: str | None = None
+        v2_calls = list(state.get("v2_calls") or [])
         for raw in state.get("actions") or []:
             action = Action.model_validate(raw)
             if action.type == "next_need":
@@ -399,12 +459,24 @@ def build_graph(
             elif action.type == "skip_place":
                 plan.place_declined = True
                 trigger = "skip_place"
+            elif action.type == "focus_need":
+                # The person picked a need that waits: it is the one worked on now. One that
+                # already has a list needs no new search; one with none starts like Next need.
+                target = plan.need(action.need_code or "")
+                if target is not None and target.status == "waiting":
+                    plan = switch_focus(plan, target.code)
+                    plan.focus_pinned = True
+                    if not target.shown:
+                        trigger = "next"
+            elif action.type == "show_more":
+                need = plan.need(plan.focus or "")
+                if need is not None and need.v2_url:
+                    await _show_more(plan, need, v2_calls, state.get("turn", 0))
             else:
                 plan = apply_action(plan, action)
         answers = list(state.get("answers") or [])
         safety_answered = bool(state.get("safety_answered"))
         options = state.get("place_options") or {}
-        v2_calls = list(state.get("v2_calls") or [])
         followups = state.get("followups") or {}
         triaged = state.get("triage_question")
         tap_values: list[str] = []

@@ -17,6 +17,30 @@ export function urgencyTone(urgency: string | undefined): string {
   return 'border-border bg-muted text-muted-foreground';
 }
 
+const URGENCY_ORDER = ['U-0', 'U-1', 'U-2', 'U-3', 'U-4', 'U-X'];
+
+/** The order the agent works in (plan_ops.refocus): done, the active need, then most urgent first. */
+export function needsInOrder(needs: PlanNeed[], danger = false): PlanNeed[] {
+  const rank = (need: PlanNeed) => [
+    need.status === 'done' ? 0 : need.status === 'active' ? 1 : 2,
+    danger && need.code.startsWith('N-SAF') ? 0 : 1,
+    URGENCY_ORDER.indexOf(need.urgency ?? 'U-X'),
+    needs.indexOf(need),
+  ];
+  return [...needs].sort((a, b) => {
+    const [x, y] = [rank(a), rank(b)];
+    return x.reduce((d, v, i) => d || v - y[i], 0);
+  });
+}
+
+/** Dot colour of an urgency that changes the order; null for the ones that do not. */
+export function urgencyDot(urgency: string | undefined): string | null {
+  if (urgency === 'U-0') return 'bg-red-700';
+  if (urgency === 'U-1') return 'bg-orange-500';
+  if (urgency === 'U-2') return 'bg-amber-500';
+  return null;
+}
+
 /** Needs the person can see as their own: V2's unconfirmed guesses are listed apart. */
 export function splitNeeds(plan: CarePlan | undefined): { own: PlanNeed[]; guessed: PlanNeed[] } {
   const needs = (plan?.needs ?? []).filter((n) => n.code !== 'N-X');
@@ -88,11 +112,28 @@ function resourceLines(resource: Resource): string[] {
   ];
 }
 
-/** The plan as plain text, for "Copy as text". Case notes stay out: they are the agent's own. */
-export function planAsText(plan: CarePlan | undefined): string {
+/** How SUNE read the conversation, as lines: each need with its codes and V2's echo, then the person. */
+export function suneLines(plan: CarePlan | undefined): string[] {
+  const { own } = splitNeeds(plan);
+  const echo = (e?: { source: string; state: string; confidence?: number | null } | null) =>
+    e ? ` (${e.source}, ${e.state}${typeof e.confidence === 'number' ? `, ${Math.round(e.confidence * 100)}%` : ''})` : '';
+  const lines = own.map((n) => `${n.label}: ${n.code} · ${n.urgency ?? 'U-X'} ${URGENCY_LABELS[n.urgency ?? 'U-X']}${echo(n.intent)}`);
+  const stance = [plan?.stance_relationship, plan?.stance_direction].filter(Boolean) as { code: string; label: string }[];
+  if (stance.length) lines.push(`Who is asking: ${stance.map((s) => `${s.label} (${s.code})`).join(', ')}`);
+  for (const c of plan?.characteristics ?? []) lines.push(`${c.label}${c.value ? `: ${c.value}` : ''} (${c.code})`);
+  if (plan?.place?.label) lines.push(`Area: ${plan.place.label}${plan.place.region?.length ? ` (${plan.place.region.join(', ')})` : ''}`);
+  return lines;
+}
+
+/** The plan as plain text, for sharing. `said`: the person's words, to open it with. */
+export function planAsText(plan: CarePlan | undefined, said: string[] = []): string {
   const { own } = splitNeeds(plan);
   if (own.length === 0) return 'Care plan: nothing added yet.';
   const lines = ['Care plan', ''];
+  if (said.length) {
+    lines.push('The ask', ...said.map((s) => `  "${s}"`), '');
+    lines.push('How SUNE read it', ...suneLines(plan).map((l) => `  ${l}`), '');
+  }
   for (const need of own) {
     lines.push(`${need.label} - ${URGENCY_LABELS[need.urgency ?? 'U-X']}`);
     const resources = need.resources ?? [];

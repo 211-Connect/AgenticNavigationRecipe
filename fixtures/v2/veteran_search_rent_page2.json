@@ -1,0 +1,268 @@
+{
+  "_meta": {
+    "recorded": "synthetic",
+    "note": "Page 2 of the rent search: three more services, for Show more."
+  },
+  "request": {
+    "query": "rent assistance veterans",
+    "needs": "N-HOU-02",
+    "urgency": "U-3",
+    "clarify": "never",
+    "limit": "10",
+    "page": "2"
+  },
+  "status": 200,
+  "body": {
+    "search": {
+      "took": 12,
+      "timed_out": false,
+      "_shards": {
+        "total": 1,
+        "successful": 1,
+        "skipped": 0,
+        "failed": 0
+      },
+      "hits": {
+        "total": {
+          "value": 8,
+          "relation": "eq"
+        },
+        "max_score": 9.98,
+        "hits": [
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-101",
+            "_score": 4.98,
+            "_source": {
+              "id": "fixture-101",
+              "service_at_location_id": "sal-fixture-101",
+              "service_id": "svc-fixture-101",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Veterans Rent Relief Fund",
+              "description": "Veterans Rent Relief Fund. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-002",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Veterans Rent Relief Fund",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": "Veterans and their households.",
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Veterans Services office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -122.329,
+                    47.602
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "102 Example Ave",
+                  "address_2": null,
+                  "city": "Seattle",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "98104"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-002",
+                "name": "Example Veterans Services",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-HOU-02",
+              "N-WRK-01"
+            ]
+          },
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-102",
+            "_score": 4.970000000000001,
+            "_source": {
+              "id": "fixture-102",
+              "service_at_location_id": "sal-fixture-102",
+              "service_id": "svc-fixture-102",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Housing Stability Program for Veterans",
+              "description": "Housing Stability Program for Veterans. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-003",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Housing Stability Program for Veterans",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Veterans Alliance office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -122.44,
+                    47.253
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "103 Example Ave",
+                  "address_2": null,
+                  "city": "Tacoma",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "98402"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-003",
+                "name": "Example Veterans Alliance",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-HOU-02",
+              "N-WRK-01"
+            ]
+          },
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-103",
+            "_score": 4.960000000000001,
+            "_source": {
+              "id": "fixture-103",
+              "service_at_location_id": "sal-fixture-103",
+              "service_id": "svc-fixture-103",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Supportive Housing Navigation",
+              "description": "Supportive Housing Navigation. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-004",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Supportive Housing Navigation",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Community Action office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -122.335,
+                    47.608
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "104 Example Ave",
+                  "address_2": null,
+                  "city": "Seattle",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "98101"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-004",
+                "name": "Example Community Action",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-HOU-02"
+            ]
+          }
+        ]
+      }
+    },
+    "facets": [],
+    "weak_match": false,
+    "intent": {
+      "query": "rent assistance job search help veterans",
+      "needs": [
+        {
+          "value": "N-HOU-02",
+          "source": "caller",
+          "state": "use"
+        }
+      ],
+      "urgency": {
+        "value": "U-3",
+        "source": "caller",
+        "state": "use"
+      }
+    },
+    "clarification": {
+      "rules_version": "fixture-rule-v1",
+      "questions": []
+    },
+    "model_version": "fixture-model",
+    "rules_version": "fixture-rule-v1"
+  }
+}

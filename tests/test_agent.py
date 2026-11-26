@@ -91,6 +91,55 @@ async def test_next_need_asks_where_before_a_need_met_at_a_place_and_the_place_i
     assert len(s.tool_calls("ask_place")) == 1
 
 
+async def test_a_need_the_person_picks_becomes_active_and_urgency_does_not_take_it_back():
+    s = Session()
+    await s.say(user_text("hospital"))
+    await s.say("99201")
+    assert s.plan.focus == "N-DLC-01"
+    steps = s.model.steps
+    # The walker (ongoing) waits behind two needs for today; the person picks it now.
+    await s.act(type="focus_need", need_code="N-DLC-04")
+    assert s.plan.focus == "N-DLC-04" and s.plan.focus_pinned
+    assert {n.code: n.status for n in s.plan.needs}["N-DLC-01"] == "waiting"
+    assert s.calls("search")[-1]["needs"] == ["N-DLC-04"]
+    assert s.model.steps > steps
+    # A later tap does not hand the focus back to the more urgent needs.
+    await s.act(type="dismiss", resource_id="nothing")
+    assert s.plan.focus == "N-DLC-04"
+    # Next need clears the pin, and urgency orders the rest again.
+    await s.next_need()
+    assert s.plan.focus == "N-DLC-01" and not s.plan.focus_pinned
+
+
+async def test_show_more_adds_the_next_page_to_the_end_of_the_list_with_no_model_call():
+    s = Session()
+    await s.say(user_text("veteran"))
+    need = s.plan.need("N-HOU-02")
+    before, steps = list(need.shown), s.model.steps
+    await s.act(type="show_more", need_code="N-HOU-02")
+    need = s.plan.need("N-HOU-02")
+    # The same search, its next page: what is new joins the end; nothing already there moves.
+    assert params(s.calls("search")[-1]["url"])["page"] == "2"
+    assert params(s.calls("search")[-1]["url"])["query"] == "rent assistance veterans"
+    assert need.shown[: len(before)] == before
+    assert need.shown[len(before):] == ["fixture-101", "fixture-102", "fixture-103"]
+    assert s.calls("search")[-1]["total"] == 8
+    assert s.model.steps == steps
+
+
+async def test_a_stale_copy_from_the_page_does_not_lose_the_place_or_the_needs():
+    s = Session()
+    await s.say(user_text("hospital"))
+    stale = s.result["care_plan"]  # the page's copy, before the ZIP code
+    await s.say("99201")
+    assert s.plan.place.label
+    place = s.plan.place.label
+    # The next run starts from the page's older copy (AG-UI takes the page's state as input).
+    await s.act(type="dismiss", resource_id="nothing", care_plan=stale)
+    assert s.plan.place is not None and s.plan.place.label == place
+    assert [n.code for n in s.plan.needs] == [n["code"] for n in stale["needs"]]
+
+
 async def test_the_last_next_need_wraps_up_with_no_model_call():
     s = await play("veteran")
     steps = s.model.steps

@@ -157,6 +157,9 @@ class CarePlan(BaseModel):
     place_declined: bool = False
     #: The need being worked on now. Searches and cards are for this need only.
     focus: str | None = None
+    #: The person picked the focus themselves: urgency does not take it back (safety in
+    #: danger still does). Cleared when they move on with Next need.
+    focus_pinned: bool = False
     #: The person said they are in danger, or the agent heard it. Searches send `urgency=U-0`.
     danger: bool = False
     #: The one word E-BAR-ACCESS adds to queries, picked by the model from its detail.

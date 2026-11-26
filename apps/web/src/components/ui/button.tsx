@@ -9,8 +9,8 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: 'bg-brand text-brand-foreground hover:opacity-90',
-        outline: 'border border-border bg-white hover:bg-muted',
-        ghost: 'hover:bg-muted',
+        outline: 'border border-white/80 bg-white/70 shadow-[0_1px_2px_rgb(15_23_42/0.06)] hover:bg-white',
+        ghost: 'hover:bg-white/70',
         link: 'underline underline-offset-2',
       },
       // Phone first: every size is a 44px tap target. From md up they tighten for a pointer.

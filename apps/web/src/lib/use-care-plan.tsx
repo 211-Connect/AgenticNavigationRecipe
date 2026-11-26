@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import type { Action, SharedState } from '@care-plan/ui-types';
 
-import { CarePlanContextObject as Context, type CarePlanContext } from '@/lib/care-plan-context';
+import { CarePlanContextObject as Context, type CarePlanContext, type ChatMessage } from '@/lib/care-plan-context';
 import { Hold } from '@/lib/hold';
 
 export { useCarePlan } from '@/lib/care-plan-context';
@@ -47,9 +47,16 @@ export function CarePlanProvider({ children }: { children: ReactNode }) {
   }, [agent, copilotkit, hold]);
 
   const [running, setRunning] = useState(agent.isRunning);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [...(agent.messages as ChatMessage[])]);
   useEffect(() => {
     setRunning(agent.isRunning);
+    setMessages([...(agent.messages as ChatMessage[])]);
     const { unsubscribe } = agent.subscribe({
+      onMessagesChanged: () => setMessages([...(agent.messages as ChatMessage[])]),
+      // A card the agent draws mid-run shows at once, not when the run ends.
+      onEvent: () => {
+        queueMicrotask(() => setMessages([...(agent.messages as ChatMessage[])]));
+      },
       onRunInitialized: () => setRunning(true),
       onRunFinalized: () => {
         setRunning(false);
@@ -76,10 +83,10 @@ export function CarePlanProvider({ children }: { children: ReactNode }) {
 
   const plan = state.care_plan;
   const calls = state.v2_calls;
-  const hasMessages = agent.messages.length > 0;
+  const hasMessages = messages.length > 0;
   const value = useMemo<CarePlanContext>(
-    () => ({ plan, calls: calls ?? [], ready: isReady, running, hasMessages, hold, act, send }),
-    [plan, calls, isReady, running, hasMessages, hold, act, send],
+    () => ({ messages, plan, calls: calls ?? [], ready: isReady, running, hasMessages, hold, act, send }),
+    [messages, plan, calls, isReady, running, hasMessages, hold, act, send],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

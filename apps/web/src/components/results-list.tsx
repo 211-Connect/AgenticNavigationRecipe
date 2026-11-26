@@ -1,32 +1,22 @@
 'use client';
 
-import { Check, ChevronDown, ExternalLink, MapPin, MonitorSmartphone, Phone, Plus, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Code, ExternalLink, MapPin, MonitorSmartphone, Phone, Plus, Search, TriangleAlert, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import type { PlanNeed, Resource } from '@care-plan/ui-types';
+import type { PlanNeed } from '@care-plan/ui-types';
 
-import { needsInOrder } from '@/components/need-steps';
-import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useCarePlan } from '@/lib/care-plan-context';
 import { useHighlight } from '@/lib/highlight';
-import { URGENCY_LABELS, groupsOf, placeOf, splitNeeds, urgencyTone, type ServiceGroup } from '@/lib/plan';
+import { groupsOf, placeOf, type ServiceGroup } from '@/lib/plan';
 import { cn } from '@/lib/utils';
+import { reasonsOf, searchOf, type Reason } from '@/lib/why';
 
 const telHref = (phone: string) => `tel:${phone.replace(/[^0-9+]/g, '')}`;
-/** How long a service the agent just put on the list says "New". */
+/** How long a service the agent just put on the list is marked new. */
 const FRESH_MS = 8000;
 
-/** "Covers Keeping My Home", from V2's matched_needs and the plan's labels. */
-function fitOf(resource: Resource, needs: PlanNeed[]): string | null {
-  const labels = (resource.matched_needs ?? []).map((code) => needs.find((n) => n.code === code)?.label).filter(Boolean);
-  return labels.length ? `Covers ${labels.join(' and ')}` : null;
-}
-
-/**
- * Ids that arrived on the list in the last few seconds. The list is edited in place, so a
- * new service is marked rather than moving everything else.
- */
+/** Ids that arrived on the list in the last few seconds: marked, so nothing else moves. */
 function useFresh(ids: string[]) {
   const seen = useRef<Set<string> | null>(null);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
@@ -47,15 +37,46 @@ function useFresh(ids: string[]) {
   return fresh;
 }
 
+const REASON_ICON: Record<Reason['kind'], React.ReactNode> = {
+  need: <Check className="size-3" aria-hidden="true" />,
+  also: <Plus className="size-3" aria-hidden="true" />,
+  distance: <MapPin className="size-3" aria-hidden="true" />,
+  virtual: <MonitorSmartphone className="size-3" aria-hidden="true" />,
+  ages: <Users className="size-3" aria-hidden="true" />,
+};
+
+/** Why this service is on the list: the needs V2 matched it to, where it is, who it serves. */
+function WhyChips({ reasons }: { reasons: Reason[] }) {
+  if (!reasons.length) return null;
+  return (
+    <ul aria-label="Why it was picked" className="flex flex-wrap gap-1" data-testid="result-why">
+      {reasons.map((r) => (
+        <li
+          key={`${r.kind}-${r.label}`}
+          title={r.detail}
+          data-kind={r.kind}
+          className={cn(
+            'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs',
+            r.kind === 'need' ? 'bg-brand/10 font-medium text-brand' : r.kind === 'also' ? 'bg-brand/5 text-brand' : 'bg-muted text-muted-foreground',
+          )}
+        >
+          {REASON_ICON[r.kind]}
+          {r.label}
+          <span className="sr-only">: {r.detail}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function LocationPicker({ group, need }: { group: ServiceGroup; need: PlanNeed }) {
   const { act, running } = useCarePlan();
   return (
     <fieldset className="flex flex-col gap-1.5" data-testid="result-locations">
-      <legend className="mb-1 text-xs font-medium">
-        Offered at {group.locations.length} locations{group.picked ? '' : ': pick the easiest one to get to'}
-      </legend>
+      <legend className="mb-1 text-xs font-medium text-muted-foreground">{group.locations.length} locations</legend>
       <div className="flex flex-wrap gap-1.5">
-        {group.locations.map((location) => {
+        {/* A fixed order (by place), so a tap changes only the colour, never the order. */}
+        {[...group.locations].sort((a, b) => placeOf(a).localeCompare(placeOf(b)) || a.id.localeCompare(b.id)).map((location) => {
           const on = location.id === group.chosen.id;
           return (
             <button
@@ -69,12 +90,11 @@ function LocationPicker({ group, need }: { group: ServiceGroup; need: PlanNeed }
               onClick={() => act({ type: 'pick_location', resource_id: location.id, need_code: need.code })}
               className={cn(
                 'flex min-h-11 items-center gap-1 rounded-full border px-3 text-xs focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none md:min-h-8',
-                on ? 'border-brand bg-brand/10 font-medium text-brand' : 'border-border bg-white hover:bg-muted',
+                on ? 'border-brand bg-brand/10 text-brand' : 'border-border bg-white/70 hover:bg-white',
               )}
             >
-              {on && <Check className="size-3" aria-hidden="true" />}
               {placeOf(location)}
-              {location.distance_miles != null && <span className="text-muted-foreground"> · {location.distance_miles} mi</span>}
+              {location.distance_miles != null && <span className="text-muted-foreground tabular-nums"> · {location.distance_miles} mi</span>}
             </button>
           );
         })}
@@ -83,26 +103,19 @@ function LocationPicker({ group, need }: { group: ServiceGroup; need: PlanNeed }
   );
 }
 
-function ResultRow({
-  group,
-  need,
-  needs,
-  isNew,
-}: {
-  group: ServiceGroup;
-  need: PlanNeed;
-  needs: PlanNeed[];
-  isNew: boolean;
-}) {
+/**
+ * One service. Closed, it is a number, a name and how far it is: enough to choose by.
+ * Open (one at a time, from the row or its pin), it says why it was picked and what to do.
+ */
+function ResultRow({ group, need, needs, isNew }: { group: ServiceGroup; need: PlanNeed; needs: PlanNeed[]; isNew: boolean }) {
   const { act, running } = useCarePlan();
-  const { id: highlighted, setId } = useHighlight();
-  const [open, setOpen] = useState(false);
+  const { id: highlighted, setId, selected, select } = useHighlight();
   const resource = group.chosen;
-  const rank = group.rank;
+  const open = selected === group.key;
   const addedHere = (need.resources ?? []).some((r) => r.id === resource.id);
   const addedElsewhere = !addedHere && (need.resources ?? []).some((r) => group.locations.some((l) => l.id === r.id));
-  const fit = fitOf(resource, needs);
   const lit = highlighted != null && group.locations.some((l) => l.id === highlighted);
+  const showOrg = resource.organization && !resource.name.includes(resource.organization);
   return (
     <li
       data-testid="result"
@@ -114,217 +127,284 @@ function ResultRow({
       onMouseEnter={() => setId(resource.id)}
       onMouseLeave={() => setId(null)}
       className={cn(
-        'flex gap-3 rounded-lg border bg-white p-3 transition-colors',
-        isNew ? 'border-brand/50 bg-brand/5' : 'border-border',
-        addedHere && 'border-brand/40',
-        lit && 'ring-2 ring-brand/60',
+        'glass-tile rounded-xl border transition-colors motion-reduce:transition-none',
+        open ? 'border-brand/50' : 'border-white/80',
+        lit && !open && 'ring-2 ring-brand/40',
       )}
     >
-      {/* The same number as the circle on the map; a virtual service has no circle, so its
-          number is an outline, not a pin. */}
-      <span
-        aria-hidden="true"
-        className={cn(
-          'flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
-          resource.virtual ? 'border-2 border-dashed border-brand text-brand' : 'bg-brand text-brand-foreground',
-        )}
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={`${group.rank}. ${resource.name}${resource.virtual ? ', virtual' : resource.distance_miles != null ? `, ${resource.distance_miles} miles` : ''}${addedHere ? ', added' : ''}`}
+        data-testid="result-open"
+        onClick={() => {
+          select(open ? null : group.key);
+          setId(resource.id);
+        }}
+        className="flex min-h-14 w-full items-center gap-3 rounded-lg p-3 text-left focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
       >
-        {rank}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h4 className="text-sm leading-snug font-semibold">
-              <span className="sr-only">{rank}. </span>
-              {resource.name}
-            </h4>
-            {resource.organization && <p className="text-xs text-muted-foreground">{resource.organization}</p>}
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {isNew && <Badge className="border-brand/40 text-brand">New</Badge>}
-            <button
-              type="button"
-              aria-label={`Dismiss ${resource.name}`}
-              disabled={running}
-              onClick={() => act({ type: 'dismiss', resource_id: resource.id })}
-              data-testid="result-dismiss"
-              className="-mt-2 -mr-2 flex size-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-50 md:mt-0 md:mr-0 md:size-7"
-            >
-              <X className="size-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-        {resource.virtual && (
-          <p className="flex items-center gap-1.5 text-xs" data-testid="result-virtual">
-            <Badge className="gap-1 border-brand/30 bg-brand/5 text-brand">
+        {/* The same number as the pin; a virtual service has no pin, so its number is an outline. */}
+        <span
+          aria-hidden="true"
+          className={cn(
+            'flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums',
+            resource.virtual ? 'border-2 border-dashed border-brand text-brand' : 'bg-brand text-brand-foreground',
+          )}
+        >
+          {group.rank}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm leading-snug font-semibold">{resource.name}</span>
+          {showOrg && <span className="block truncate text-xs text-muted-foreground">{resource.organization}</span>}
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs">
+          {resource.virtual ? (
+            <span className="inline-flex items-center gap-1 text-muted-foreground" data-testid="result-virtual">
               <MonitorSmartphone className="size-3" aria-hidden="true" />
               Virtual
-            </Badge>
-            <span className="text-muted-foreground">No location to visit, so it is not on the map.</span>
-          </p>
-        )}
-        <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-          {fit && <span className="text-brand">{fit}</span>}
-          {resource.distance_miles != null && <span>{resource.distance_miles} mi</span>}
-          {resource.phone && <span>{resource.phone}</span>}
-        </p>
-        {(resource.address || resource.location_name) && !resource.virtual && (
-          <p className="text-xs" data-testid="result-address">
-            <MapPin className="mr-0.5 inline size-3 text-muted-foreground" aria-hidden="true" />
-            {resource.address ?? resource.location_name}
-          </p>
-        )}
-        {group.locations.length > 1 && <LocationPicker group={group} need={need} />}
-        {open && (
-          <div className="flex flex-col gap-1 text-sm" data-testid="result-details">
-            {resource.description && <p className="whitespace-pre-line">{resource.description}</p>}
-            {resource.schedule && <p><span className="text-muted-foreground">Hours: </span>{resource.schedule}</p>}
-            {resource.address && <p><span className="text-muted-foreground">Address: </span>{resource.address}</p>}
-            {resource.virtual && (
-              <p>
-                <span className="text-muted-foreground">Location: </span>
-                Virtual{resource.location_note ? ` (${resource.location_note})` : ''}
-              </p>
+            </span>
+          ) : resource.distance_miles != null ? (
+            <span className="font-semibold tabular-nums">{resource.distance_miles} mi</span>
+          ) : null}
+          {addedHere ? (
+            <span className="inline-flex items-center gap-0.5 font-medium text-brand">
+              <Check className="size-3" aria-hidden="true" />
+              Added
+            </span>
+          ) : isNew ? (
+            <span className="font-medium text-brand">New</span>
+          ) : null}
+        </span>
+      </button>
+
+      {open && (
+        <div className="flex flex-col gap-3 px-3 pb-3 pl-12 text-sm" data-testid="result-details">
+          <WhyChips reasons={reasonsOf(resource, need, needs)} />
+          {resource.description && <p className="line-clamp-3 text-muted-foreground" title={resource.description}>{resource.description}</p>}
+          {group.locations.length > 1 && <LocationPicker group={group} need={need} />}
+          {(resource.schedule || resource.address || resource.attribution) && (
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+              {resource.schedule && (<><dt className="text-muted-foreground">Hours</dt><dd>{resource.schedule}</dd></>)}
+              {resource.address && !resource.virtual && (<><dt className="text-muted-foreground">Address</dt><dd data-testid="result-address">{resource.address}</dd></>)}
+              {resource.attribution && (<><dt className="text-muted-foreground">Source</dt><dd>{resource.attribution}</dd></>)}
+            </dl>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="sm"
+              disabled={running || addedHere}
+              data-testid="result-add"
+              onClick={() => act({ type: 'add', resource_id: resource.id, need_code: need.code })}
+            >
+              {addedHere ? <Check className="size-3.5" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
+              {addedHere ? 'Added' : addedElsewhere ? 'Add this location' : 'Add to plan'}
+            </Button>
+            {resource.phone && (
+              <a href={telHref(resource.phone)} title={resource.phone} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                <Phone className="size-3.5" aria-hidden="true" />
+                Call
+              </a>
             )}
-            {resource.attribution && <p className="text-xs text-muted-foreground">Source: {resource.attribution}</p>}
+            {resource.directions_url && (
+              <a href={resource.directions_url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                <MapPin className="size-3.5" aria-hidden="true" />
+                Directions
+              </a>
+            )}
+            {resource.website && (
+              <a href={resource.website} target="_blank" rel="noreferrer" aria-label="Website" title="Website" className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'min-w-11 md:min-w-8' })}>
+                <ExternalLink className="size-3.5" aria-hidden="true" />
+              </a>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={running}
+              data-testid="result-dismiss"
+              aria-label={`Not a fit: ${resource.name}`}
+              title="Not a fit"
+              onClick={() => act({ type: 'dismiss', resource_id: resource.id })}
+              className="ml-auto min-w-11 text-muted-foreground md:min-w-8"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </Button>
           </div>
-        )}
-        <div className="flex flex-wrap gap-2 pt-0.5">
-          <Button
-            size="sm"
-            disabled={running || addedHere}
-            data-testid="result-add"
-            onClick={() => act({ type: 'add', resource_id: resource.id, need_code: need.code })}
-          >
-            {addedHere ? <Check className="size-3.5" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
-            {addedHere ? 'Added' : addedElsewhere ? 'Add this location' : 'Add to plan'}
-          </Button>
-          {resource.phone && (
-            <a href={telHref(resource.phone)} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-              <Phone className="size-3.5" aria-hidden="true" />
-              Call
-            </a>
-          )}
-          {resource.directions_url && (
-            <a href={resource.directions_url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-              <MapPin className="size-3.5" aria-hidden="true" />
-              Directions
-            </a>
-          )}
-          {resource.website && open && (
-            <a href={resource.website} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-              <ExternalLink className="size-3.5" aria-hidden="true" />
-              Website
-            </a>
-          )}
-          <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-            {open ? 'Less' : 'Details'}
-          </Button>
         </div>
-      </div>
+      )}
     </li>
   );
 }
 
-function NeedList({ need, needs, dismissed }: { need: PlanNeed; needs: PlanNeed[]; dismissed: string[] }) {
-  const groups = groupsOf(need, dismissed);
-  const fresh = useFresh(groups.map((g) => g.key));
+type Sort = 'best' | 'near';
+const NEAR_MILES = 5;
+const PAGE = 10;
+
+/** A toggle in the order row: a tap changes its colour only. */
+function Toggle({ on, onClick, children, testId }: { on: boolean; onClick: () => void; children: React.ReactNode; testId: string }) {
   return (
-    <ol className="flex flex-col gap-2" aria-label={`Services for ${need.label}, best first`}>
-      {/* Keyed by service, not location: picking another location does not remount the row. */}
-      {groups.map((group) => (
-        <ResultRow key={group.key} group={group} need={need} needs={needs} isNew={fresh.has(group.key)} />
-      ))}
-    </ol>
+    <button
+      type="button"
+      aria-pressed={on}
+      data-testid={testId}
+      onClick={onClick}
+      className={cn(
+        'min-h-11 rounded-lg border px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none md:min-h-8',
+        on ? 'border-brand bg-brand/10 text-brand' : 'border-white/80 bg-white/60 text-muted-foreground hover:bg-white',
+      )}
+    >
+      {children}
+    </button>
   );
 }
 
-/**
- * The person's results: one prioritized list per need, which the agent edits (present_plan
- * sets each need's `shown`). It is drawn from the shared care plan in place, keyed by
- * service, so a new search reorders or adds to it instead of stacking another carousel in
- * the chat, and nothing jumps while the person adds services.
- *
- * The active need is on top. Needs that wait are named; needs that are done fold away with
- * their lists, which stay usable.
- */
-export function ResultsList() {
-  const { plan, running } = useCarePlan();
-  const own = needsInOrder(splitNeeds(plan).own, plan?.danger ?? false);
-  const words = (plan?.needs ?? []).find((n) => n.code === 'N-X');
-  const active = own.find((n) => n.status === 'active') ?? (own.length ? undefined : words);
-  const waiting = own.filter((n) => n.status === 'waiting');
-  const done = own.filter((n) => n.status === 'done');
-  const dismissed = plan?.dismissed ?? [];
-  const needs = plan?.needs ?? [];
-
-  if (!active && !done.length) {
-    return (
-      <div className="flex flex-col gap-2 p-4" data-testid="results-list" data-empty="true">
-        <h2 className="text-base font-semibold">Your results</h2>
-        <p className="rounded-lg border border-dashed border-border p-3 text-sm text-muted-foreground">
-          {running ? 'Looking for services…' : 'Services show here, best first, as I find them. One need at a time.'}
-        </p>
-      </div>
-    );
-  }
-
-  const activeList = groupsOf(active, dismissed);
+/** A need's list, best first or nearest first. The numbers stay the agent's order, as on the map. */
+export function NeedResults({ need, more = false }: { need: PlanNeed; more?: boolean }) {
+  const { plan, calls, act, running } = useCarePlan();
+  const total = searchOf(need, plan, calls).total;
+  const shownCount = (need.shown ?? []).length;
+  // One "Show more" at the end; it goes once V2 has no more to give.
+  const [askedAt, setAskedAt] = useState<number | null>(null);
+  const exhausted = askedAt !== null && !running && shownCount <= askedAt;
+  const canMore = more && total != null && shownCount < Math.min(total, 60) && !exhausted;
+  const [page, setPage] = useState(0);
+  const [sort, setSort] = useState<Sort>('best');
+  const [inPerson, setInPerson] = useState(false);
+  const [near, setNear] = useState(false);
+  // A service added to the plan leaves the list: the plan holds it. Taken out of the plan,
+  // it comes back at its number.
+  const added = new Set((need.resources ?? []).map((r) => r.id));
+  const groups = groupsOf(need, plan?.dismissed ?? []).filter((g) => !g.locations.some((l) => added.has(l.id)));
+  const fresh = useFresh(groups.map((g) => g.key));
+  const far = (g: ServiceGroup) => (g.chosen.virtual || g.chosen.distance_miles == null ? Infinity : g.chosen.distance_miles);
+  const canSort = groups.filter((g) => g.chosen.distance_miles != null).length > 1;
+  // A filter is offered only when it would change the list.
+  const virtual = groups.filter((g) => g.chosen.virtual).length;
+  const canInPerson = virtual > 0 && virtual < groups.length;
+  const close = groups.filter((g) => far(g) <= NEAR_MILES).length;
+  const canNear = close > 0 && close < groups.length;
+  const kept = groups.filter((g) => (!inPerson || !g.chosen.virtual) && (!near || far(g) <= NEAR_MILES));
+  const shown = sort === 'near' ? [...kept].sort((a, b) => far(a) - far(b) || a.rank - b.rank) : kept;
+  // Ten at a time. The numbers stay the list's, as on the map.
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE));
+  const loadingPage = page >= pages && running;
+  const current = Math.min(page, loadingPage ? page : pages - 1);
+  const pageRows = shown.slice(current * PAGE, current * PAGE + PAGE);
+  const from = pageRows.length ? current * PAGE + 1 : 0;
+  const to = current * PAGE + pageRows.length;
   return (
-    <div className="flex flex-col gap-4 p-4" data-testid="results-list" data-need={active?.code ?? ''}>
-      {active && (
-        <section aria-labelledby="results-active" className="flex flex-col gap-2" data-testid="results-active" data-need={active.code}>
-          <header className="flex flex-col gap-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 id="results-active" className="text-base font-semibold">{active.label}</h2>
-              <Badge className={urgencyTone(active.urgency)}>{URGENCY_LABELS[active.urgency ?? 'U-X']}</Badge>
-              {activeList.length > 0 && <span className="text-xs text-muted-foreground">{activeList.length} best matches</span>}
-            </div>
-            {active.query && (
-              <p className="text-xs text-muted-foreground" data-testid="results-query">
-                Searched for: <span className="font-medium text-foreground">{active.query}</span>
-              </p>
-            )}
-          </header>
-          {activeList.length ? (
-            <NeedList need={active} needs={needs} dismissed={dismissed} />
-          ) : (
-            <p className="rounded-lg border border-dashed border-border p-3 text-sm text-muted-foreground" role="status">
-              {running
-                ? 'Looking for services…'
-                : active.needs_place && !plan?.place && !plan?.place_declined
-                  ? 'Waiting for your area: tell me a county, ZIP code or city.'
-                  : 'No services on this list yet.'}
-            </p>
-          )}
-        </section>
+    <div className="flex flex-col gap-2">
+      {(canSort || canInPerson || canNear) && (
+      <div className="flex flex-wrap items-center gap-1.5">
+      {canSort && (
+        <div role="group" aria-label="Order" className="flex rounded-lg bg-slate-900/5 p-0.5 text-xs font-medium" data-testid="sort">
+          {(['best', 'near'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={sort === value}
+              data-testid={`sort-${value}`}
+              onClick={() => setSort(value)}
+              className={cn(
+                'min-h-11 rounded-md px-3 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none md:min-h-7',
+                sort === value ? 'bg-white shadow-sm' : 'text-muted-foreground',
+              )}
+            >
+              {value === 'best' ? 'Best match' : 'Nearest'}
+            </button>
+          ))}
+        </div>
       )}
-
-      {waiting.length > 0 && (
-        <p className="text-sm text-muted-foreground" data-testid="results-waiting">
-          <span className="font-medium text-foreground">Up next: </span>
-          {waiting.map((n) => n.label).join(', ')}
+      {canInPerson && <Toggle on={inPerson} onClick={() => setInPerson((v) => !v)} testId="filter-in-person">In person</Toggle>}
+      {canNear && <Toggle on={near} onClick={() => setNear((v) => !v)} testId="filter-near">Within {NEAR_MILES} mi</Toggle>}
+      </div>
+      )}
+      {shown.length === 0 && groups.length > 0 && (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+          None match
+          <Button variant="link" size="sm" className="px-0" onClick={() => { setInPerson(false); setNear(false); }}>Clear</Button>
         </p>
       )}
+      <ol className="flex flex-col gap-2" aria-label={`Services for ${need.label}`}>
+        {/* Keyed by service, not location: picking another location does not remount the row. */}
+        {pageRows.map((group) => (
+          <ResultRow key={group.key} group={group} need={need} needs={plan?.needs ?? []} isNew={fresh.has(group.key)} />
+        ))}
+        {loadingPage && [0, 1, 2].map((i) => (
+          <li key={i} aria-hidden="true" className="glass-tile flex h-14 items-center gap-3 rounded-xl px-3">
+            <span className="skeleton size-6 shrink-0 rounded-full" />
+            <span className="skeleton h-3 w-1/2 rounded-full" />
+          </li>
+        ))}
+      </ol>
+      {(pages > 1 || canMore) && (
+        <nav aria-label="Pages" className="flex items-center justify-center gap-1 text-sm" data-testid="pager">
+          <Button variant="ghost" size="sm" aria-label="Previous page" className="min-w-11" disabled={current === 0} onClick={() => setPage(current - 1)}>
+            <ChevronLeft className="size-4" aria-hidden="true" />
+          </Button>
+          <span className="min-w-28 text-center text-muted-foreground tabular-nums" data-testid="pager-range">
+            {from}–{to}{total != null ? ` of ${total}` : ''}
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="Next page"
+            data-testid="pager-next"
+            className="min-w-11"
+            disabled={loadingPage || (current >= pages - 1 && !canMore)}
+            onClick={() => {
+              if (current >= pages - 1) {
+                // Past what is loaded: V2's next page, in code.
+                setAskedAt(shownCount);
+                act({ type: 'show_more', resource_id: '', need_code: need.code });
+              }
+              setPage(current + 1);
+            }}
+          >
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </Button>
+        </nav>
+      )}
+    </div>
+  );
+}
 
-      {done.map((need) => {
-        const count = (need.resources ?? []).length;
-        return (
-          <details key={need.code} className="group rounded-lg border border-border" data-testid="results-done" data-need={need.code}>
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 text-sm [&::-webkit-details-marker]:hidden">
-              <span>
-                <Check className="mr-1 inline size-3.5 text-brand" aria-hidden="true" />
-                <span className="font-medium">{need.label}</span>
-                <span className="text-muted-foreground"> · {count ? `${count} added` : 'nothing added'}</span>
-              </span>
-              <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" />
-            </summary>
-            <div className="px-3 pb-3">
-              <NeedList need={need} needs={needs} dismissed={dismissed} />
-            </div>
-          </details>
-        );
-      })}
+/** How V2 was asked, in one quiet line. "API" shows the call itself, so a viewer can run it. */
+export function SearchLine({ need, count }: { need: PlanNeed; count?: number }) {
+  const { plan, calls } = useCarePlan();
+  const [api, setApi] = useState(false);
+  const facts = searchOf(need, plan, calls);
+  if (!facts.query && !facts.url) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <Search className="size-3.5 shrink-0" aria-hidden="true" />
+        {facts.query && <span className="font-medium text-foreground" data-testid="results-query">{facts.query}</span>}
+        <span className="before:mr-2 before:content-['·']" title={`Urgency ${facts.urgency}`}>{facts.urgencyLabel}</span>
+        {facts.weak && (
+          <span className="inline-flex items-center gap-1 text-amber-800 before:mr-1 before:text-muted-foreground before:content-['·']">
+            <TriangleAlert className="size-3" aria-hidden="true" />
+            Weak match
+          </span>
+        )}
+        {facts.url && (
+          <button
+            type="button"
+            aria-pressed={api}
+            aria-controls="results-api"
+            title="Show the V2 call"
+            onClick={() => setApi((a) => !a)}
+            className={cn('ml-auto inline-flex min-h-11 items-center gap-1 rounded-md px-2 font-medium focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none md:min-h-7', api ? 'bg-brand/10 text-brand ring-1 ring-brand/30' : 'hover:bg-white/70')}
+          >
+            <Code className="size-3.5" aria-hidden="true" />
+            API
+          </button>
+        )}
+      </p>
+      {api && facts.url && (
+        <code id="results-api" data-testid="results-api" className="block rounded-md bg-muted p-2 font-mono text-[11px] leading-snug break-all">
+          GET {facts.url}
+        </code>
+      )}
     </div>
   );
 }

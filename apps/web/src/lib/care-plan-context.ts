@@ -6,7 +6,17 @@ import type { Action, CarePlan, V2Call } from '@care-plan/ui-types';
 
 import type { Hold } from '@/lib/hold';
 
+/** A chat message as the agent keeps it (AG-UI). Tool calls are the cards the agent drew. */
+export type ChatMessage = {
+  id: string;
+  role: string;
+  content?: unknown;
+  toolCalls?: { id: string; function: { name: string; arguments: string } }[];
+};
+
 export type CarePlanContext = {
+  /** The conversation, oldest first. */
+  messages: ChatMessage[];
   plan: CarePlan | undefined;
   calls: V2Call[];
   /** False until the runtime has answered: before that the agent is a stand-in. */

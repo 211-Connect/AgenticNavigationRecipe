@@ -12,7 +12,6 @@ import { revealRow, useHighlight } from '@/lib/highlight';
 import { boundsOf, mapData, type MapService, type MapSite } from '@/lib/map-data';
 import { cn } from '@/lib/utils';
 
-import { MapLegend } from './map-legend';
 import { MapSitePopup, ServicePopup } from './map-popup';
 import { setActive, setArea, setSites, siteAt } from './map-layers';
 
@@ -44,20 +43,13 @@ function addPmtiles() {
   protocolAdded = true;
 }
 
-/** "2 on your list are virtual: no pin." A virtual service has no place to draw. */
-function unmappedText({ virtual, other }: { virtual: number; other: number }) {
-  const parts = [
-    virtual ? `${virtual} ${virtual === 1 ? 'is' : 'are'} virtual` : '',
-    other ? `${other} ${other === 1 ? 'has' : 'have'} no address on file` : '',
-  ].filter(Boolean);
-  return `On your list, ${parts.join(' and ')}: not on the map.`;
-}
-
 type OpenPopup = { element: HTMLDivElement; key: string; service?: MapService; popup: Popup };
 
-export function CarePlanMap({ className }: { className?: string }) {
-  const { plan } = useCarePlan();
-  const data = useMemo(() => mapData(plan), [plan]);
+export function CarePlanMap({ className, needCode }: { className?: string; needCode?: string | null }) {
+  const { plan, act } = useCarePlan();
+  const data = useMemo(() => mapData(plan, needCode), [plan, needCode]);
+  const actRef = useRef(act);
+  actRef.current = act;
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const sitesRef = useRef(new Map<string, MapSite>());
@@ -71,12 +63,24 @@ export function CarePlanMap({ className }: { className?: string }) {
   const openRef = useRef<OpenPopup | null>(null);
   openRef.current = open;
   // Pointing at a pin lifts its row in the list, and the reverse.
-  const { id: highlighted, setId: setHighlighted } = useHighlight();
+  const { id: highlighted, setId: setHighlighted, selected: selectedKey, select } = useHighlight();
+  const selectedKeyRef = useRef(selectedKey);
+  selectedKeyRef.current = selectedKey;
   const setHighlightedRef = useRef(setHighlighted);
   setHighlightedRef.current = setHighlighted;
+  const selectRef = useRef(select);
+  selectRef.current = select;
   const [tip, setTip] = useState<{ x: number; y: number; label: string; hint: string } | null>(null);
 
-  const selected = () => (openRef.current ? sitesRef.current.get(openRef.current.key) ?? null : null);
+  /** The site of the row the person opened: its chosen location, drawn active. */
+  const selected = () => {
+    const key = selectedKeyRef.current;
+    if (!key) return null;
+    for (const site of sitesRef.current.values()) {
+      if (site.services.some((s) => s.tone === 'step' && (s.serviceKey ?? s.id) === key)) return site;
+    }
+    return null;
+  };
 
   const closePopup = useCallback(() => openRef.current?.popup.remove(), []);
 
@@ -175,9 +179,14 @@ export function CarePlanMap({ className }: { className?: string }) {
       const key = siteAt(map, event.point);
       if (!key) return;
       setTip(null);
-      openSite(key);
+      // A pin opens its row: the list holds the details and the actions, so the map stays
+      // a map. Another location of a listed service becomes the one the list shows.
       const site = sitesRef.current.get(key);
-      if (site) revealRow(site.services[0].id);
+      const service = site?.services.find((s) => s.tone !== 'plan') ?? site?.services[0];
+      if (!service) return;
+      if (service.tone === 'alt') actRef.current({ type: 'pick_location', resource_id: service.id, need_code: service.needCode });
+      selectRef.current(service.serviceKey ?? service.id);
+      revealRow(service.id);
     });
     // The map is hidden behind the chat on a phone: it has a size only once shown.
     const observer = new ResizeObserver(() => {
@@ -239,6 +248,16 @@ export function CarePlanMap({ className }: { className?: string }) {
 
   useEffect(draw, [draw]);
 
+  // The row the person opened is the active pin, brought into view.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    const site = selected();
+    setActive(map, hoveredRef.current, site);
+    if (site && !map.getBounds().contains(site.coordinates)) map.easeTo({ center: site.coordinates, duration: 400 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedKey, loaded, data]);
+
   // A row pointed at in the list lifts its pin.
   useEffect(() => {
     const map = mapRef.current;
@@ -279,8 +298,6 @@ export function CarePlanMap({ className }: { className?: string }) {
   // From this render's data, not the ref: the ref catches up in an effect, after it.
   const openSiteNow = open ? data.sites.find((site) => site.key === open.key) : undefined;
   const label = open?.service?.name ?? (openSiteNow?.services.length === 1 ? openSiteNow.services[0].name : `${openSiteNow?.services.length ?? 0} services`);
-  const step = data.sites.some((s) => s.tone === 'step');
-  const inPlan = data.sites.some((s) => s.tone === 'plan');
 
   return (
     <div className={cn('relative size-full overflow-hidden bg-[#eef0f2]', className)} role="region" aria-label="Map of services">
@@ -312,7 +329,6 @@ export function CarePlanMap({ className }: { className?: string }) {
               <Minus aria-hidden className="size-4" />
             </button>
           </div>
-          <MapLegend areaName={data.area?.name} stepLabel={data.stepLabel} hasStep={step} hasPlan={inPlan} hasUser={Boolean(data.user)} hasAlt={data.sites.some((s) => s.tone === 'alt')} />
           {tip && (
             <div
               role="tooltip"
@@ -323,26 +339,6 @@ export function CarePlanMap({ className }: { className?: string }) {
               <p className="font-semibold leading-snug">{tip.label}</p>
               <p className="text-muted-foreground">{tip.hint}</p>
             </div>
-          )}
-          {data.sites.length === 0 && (
-            <p
-              data-testid="map-empty"
-              className="pointer-events-none absolute inset-x-4 bottom-8 mx-auto max-w-xs rounded-md border border-border bg-white/95 px-3 py-2 text-center text-xs text-muted-foreground shadow-sm"
-            >
-              {data.area ? `Looking near ${data.area.name}. ` : ''}
-              {data.unmapped.virtual
-                ? `${data.unmapped.virtual} on your list ${data.unmapped.virtual === 1 ? 'is' : 'are'} virtual, with no place to pin.`
-                : 'Services show here as I find them.'}
-            </p>
-          )}
-          {(data.unmapped.virtual > 0 || data.unmapped.other > 0) && data.sites.length > 0 && (
-            <p
-              data-testid="map-unmapped"
-              className="pointer-events-none absolute bottom-8 left-2 flex max-w-[calc(100%-1rem)] items-center gap-1.5 rounded-md border border-border bg-white/95 px-2 py-1.5 text-xs shadow-sm"
-            >
-              <MonitorSmartphone className="size-3.5 shrink-0 text-brand" aria-hidden="true" />
-              {unmappedText(data.unmapped)}
-            </p>
           )}
           {data.area?.attribution && (
             <p className="pointer-events-none absolute bottom-1 left-2 text-[10px] text-muted-foreground">{data.area.attribution}</p>

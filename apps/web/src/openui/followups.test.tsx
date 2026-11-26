@@ -23,7 +23,7 @@ const questions = [{
 function withHold(running = false) {
   const hold = new Hold();
   const value: CarePlanContext = {
-    plan: { needs: [] }, calls: [], ready: true, running, hasMessages: true, hold,
+    messages: [], plan: { needs: [] }, calls: [], ready: true, running, hasMessages: true, hold,
     act: vi.fn(), send: vi.fn(async () => {}),
   };
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -48,16 +48,17 @@ describe('follow-up questions, as the agent rewrites them', () => {
     render(<FollowUpResults callId="call-1" args={{ ui: program, questions }} />, { wrapper });
     fireEvent.click(screen.getByRole('button', { name: 'Money for food' }));
     expect(hold.status('fq-1')).toBe('held');
-    expect(screen.getByRole('button', { name: 'Money for food' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByTestId('followups-status').textContent).toContain('when I finish');
+    // A tap answers it: the question leaves, and says what was saved.
+    expect(screen.queryByRole('button', { name: 'Money for food' })).toBeNull();
+    expect(screen.getByTestId('followups-saved').textContent).toContain('Money for food');
     expect(hold.take()?.taps).toEqual([{ kind: 'followup', question_id: 'fq-1', picked: ['food'] }]);
   });
 
   it('own words become a held message', () => {
     const { hold, wrapper } = withHold();
     render(<FollowUpResults callId="call-1" args={{ ui: program, questions }} />, { wrapper });
-    fireEvent.change(screen.getByLabelText('In your own words'), { target: { value: 'my heat is off' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    fireEvent.change(screen.getByTestId('followup-other'), { target: { value: 'my heat is off' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send this answer' }));
     expect(hold.take()?.message).toBe('my heat is off');
   });
 });

@@ -47,8 +47,93 @@
   outline-offset: 2px;
 }
 
+/* Liquid glass. The page sits on a soft tinted field so the surfaces above it have
+   something to frost; text stays on near-opaque white, so contrast does not depend on
+   what is behind it. Three weights: a bar (header, composer), a panel (questions, map,
+   sheet) and a tile (a result row). */
+:root {
+  --glass-edge: rgb(255 255 255 / 0.7);
+  --glass-line: rgb(15 23 42 / 0.07);
+  --glass-shadow: 0 1px 0 rgb(255 255 255 / 0.8) inset, 0 10px 30px -14px rgb(30 58 110 / 0.22);
+}
+
+.glass-bar,
+.glass-bar-top {
+  background: rgb(255 255 255 / 0.82);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+}
+.glass-bar {
+  box-shadow: 0 1px 0 var(--glass-line), 0 1px 0 rgb(255 255 255 / 0.9) inset;
+}
+.glass-bar-top {
+  box-shadow: 0 -1px 0 var(--glass-line), 0 1px 0 rgb(255 255 255 / 0.9) inset;
+}
+
+.glass {
+  background: rgb(255 255 255 / 0.58);
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  border: 1px solid var(--glass-edge);
+  box-shadow: 0 0 0 1px var(--glass-line), var(--glass-shadow);
+}
+
+.glass-tile {
+  background: rgb(255 255 255 / 0.78);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.9) inset, 0 6px 18px -12px rgb(30 58 110 / 0.25);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--brand) 22%, transparent);
+}
+
 body {
-  background: var(--background);
+  background:
+    radial-gradient(1100px 620px at 8% -8%, hsl(214 92% 90% / 0.9), transparent 62%),
+    radial-gradient(900px 540px at 100% 4%, hsl(188 80% 90% / 0.8), transparent 58%),
+    radial-gradient(800px 600px at 50% 110%, hsl(250 70% 94% / 0.8), transparent 60%),
+    hsl(220 33% 97%);
+  background-attachment: fixed;
   color: var(--foreground);
   font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* Sheets and dialogs move in and out, so opening one never blinks. Radix keeps the element
+   until its exit animation ends. One curve for all of it: a quick ease-out. */
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@keyframes sheet-down { to { transform: translateY(100%); } }
+@keyframes sheet-in-right { from { transform: translateX(100%); } }
+@keyframes sheet-out-right { to { transform: translateX(100%); } }
+@keyframes modal-in { from { opacity: 0; transform: scale(0.96); } }
+@keyframes modal-out { to { opacity: 0; transform: scale(0.97); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes count-pop { 40% { transform: scale(1.35); } }
+
+.dialog-overlay[data-state='open'] { animation: fade-in 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+.dialog-overlay[data-state='closed'] { animation: fade-out 180ms ease-in; }
+.dialog-sheet[data-state='open'] { animation: sheet-up 320ms cubic-bezier(0.22, 1, 0.36, 1); }
+.dialog-sheet[data-state='closed'] { animation: sheet-down 220ms ease-in; }
+@media (min-width: 48rem) {
+  .dialog-sheet[data-state='open'] { animation-name: sheet-in-right; }
+  .dialog-sheet[data-state='closed'] { animation-name: sheet-out-right; }
+}
+.dialog-modal[data-state='open'] { animation: modal-in 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+.dialog-modal[data-state='closed'] { animation: modal-out 160ms ease-in; }
+.toast { animation: toast-in 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+.count-pop { animation: count-pop 420ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* Loading, on glass: a cool tint with a slow highlight passing over it, not a flat grey. */
+@keyframes shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+.skeleton {
+  background: linear-gradient(100deg, rgb(30 58 110 / 0.07) 30%, rgb(255 255 255 / 0.85) 50%, rgb(30 58 110 / 0.07) 70%);
+  background-size: 250% 100%;
+  animation: shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog-overlay, .dialog-sheet, .dialog-modal, .toast, .count-pop, .skeleton { animation: none !important; }
 }

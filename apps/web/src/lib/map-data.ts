@@ -71,14 +71,16 @@ const isCoordinate = (value: unknown): value is [number, number] =>
   Math.abs(value[0]) <= 180 &&
   Math.abs(value[1]) <= 90;
 
-function stepNeed(plan: CarePlan): PlanNeed | undefined {
+function stepNeed(plan: CarePlan, code?: string | null): PlanNeed | undefined {
   const needs = plan.needs ?? [];
+  if (code) return needs.find((n) => n.code === code);
   if (plan.focus) return needs.find((n) => n.code === plan.focus);
   // Words only: the search service's own group.
   return needs.find((n) => n.code === 'N-X');
 }
 
-export function mapData(plan: CarePlan | undefined): MapData {
+/** `needCode`: the need whose list is drawn dark; the active one when left out. */
+export function mapData(plan: CarePlan | undefined, needCode?: string | null): MapData {
   const empty: MapData = { sites: [], area: null, user: null, stepLabel: null, placeLabel: null, unmapped: { virtual: 0, other: 0 } };
   if (!plan) return empty;
   const dismissed = new Set(plan.dismissed ?? []);
@@ -112,7 +114,7 @@ export function mapData(plan: CarePlan | undefined): MapData {
     });
   };
 
-  const step = stepNeed(plan);
+  const step = stepNeed(plan, needCode);
   const list = listOf(step, plan.dismissed ?? []);
   // One service, one number: the chosen location is dark, its other locations light.
   for (const group of groupsOf(step, plan.dismissed ?? [])) {

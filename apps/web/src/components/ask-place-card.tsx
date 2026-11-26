@@ -55,18 +55,17 @@ export function AskPlaceCard({ args }: { args: Partial<AskPlaceArgs> }) {
     <section
       aria-labelledby={`ask-place-${args.need_code}`}
       data-testid="ask-place"
-      className="flex flex-col gap-3 rounded-lg border border-brand/40 bg-white p-4"
+      className="flex flex-col gap-2"
     >
       <div className="flex items-start gap-2">
-        <MapPin className="mt-0.5 size-5 shrink-0 text-brand" aria-hidden="true" />
+        <MapPin className="mt-1 size-4 shrink-0 text-brand" aria-hidden="true" />
         <div className="flex flex-col gap-1">
           <h3 id={`ask-place-${args.need_code}`} className="text-base font-semibold">
             {args.stem}
           </h3>
-          <p className="text-sm text-muted-foreground">{args.note}</p>
           {missed && (
             <p className="text-sm" role="status" data-testid="ask-place-missed">
-              I could not find that place. Try a county or a ZIP code.
+              Not found. Try a ZIP code.
             </p>
           )}
         </div>
@@ -90,7 +89,7 @@ export function AskPlaceCard({ args }: { args: Partial<AskPlaceArgs> }) {
             id={`place-${args.need_code}`}
             value={text}
             onChange={(event) => setText(event.target.value)}
-            placeholder="County, ZIP code or city"
+            placeholder="ZIP code, city or county"
             autoComplete="postal-code"
             enterKeyHint="search"
             className="min-h-11 flex-1 rounded-lg border border-border px-3 text-base focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none md:min-h-9 md:text-sm"

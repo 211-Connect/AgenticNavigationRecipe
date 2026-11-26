@@ -1,7 +1,7 @@
 {
   "$defs": {
     "Action": {
-      "description": "A tap on a card.\n\n`add`, `dismiss`, `remove` and `pick_location` (one location of a service offered at\nseveral) are applied by code: no LLM call, no V2 call.\n`next_need` closes the active need and starts the next one; `skip_place` searches the\nactive need without a place. Both start the agent, with no ack and no triage.",
+      "description": "A tap on a card.\n\n`add`, `dismiss`, `remove` and `pick_location` (one location of a service offered at\nseveral) are applied by code: no LLM call, no V2 call.\n`next_need` closes the active need and starts the next one; `skip_place` searches the\nactive need without a place; `focus_need` makes a waiting need the active one, because\nthe person picked it. All three start the agent, with no ack and no triage.\n`show_more` asks V2 for the next page of the active need's search and adds what is new\nto the end of its list, in code: no model call.",
       "properties": {
         "need_code": {
           "anyOf": [
@@ -27,7 +27,9 @@
             "remove",
             "next_need",
             "skip_place",
-            "pick_location"
+            "pick_location",
+            "focus_need",
+            "show_more"
           ],
           "title": "Type",
           "type": "string"
@@ -128,6 +130,11 @@
           ],
           "default": null,
           "title": "Focus"
+        },
+        "focus_pinned": {
+          "default": false,
+          "title": "Focus Pinned",
+          "type": "boolean"
         },
         "locale": {
           "default": "en",
