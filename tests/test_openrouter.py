@@ -20,7 +20,10 @@ from care_plan_api.offline import replay
 from care_plan_api.settings import Settings
 from v2_client import V2Client
 
-from .support import BASE_URL, TENANT, user_text
+from .support import BASE_URL, NO_PLACE as PLAN_WITHOUT_PLACE, TENANT, user_text
+
+#: WIC is met at a place; these tests are about the model, so the person gave none.
+NO_PLACE = {"care_plan": PLAN_WITHOUT_PLACE}
 from .test_agui import Wire
 
 UPDATE = {
@@ -106,7 +109,7 @@ def test_a_missing_key_fails_at_start_with_a_clear_message():
 
 
 async def test_every_call_carries_the_routing_fields_and_the_agent_sends_its_tools(wire):
-    await wire.run(user_text("wic"))
+    await wire.run(user_text("wic"), state=NO_PLACE)
     calls = by_kind(openrouter.requests)
     assert (len(calls["ack"]), len(calls["agent"])) == (1, 2)
     for body in openrouter.requests:
@@ -118,7 +121,9 @@ async def test_every_call_carries_the_routing_fields_and_the_agent_sends_its_too
         assert "order" not in body["provider"]
     first = calls["agent"][0]
     names = [t["function"]["name"] for t in first["tools"]]
-    assert names == ["update_case", "search_v2", "ask_followups", "present_plan"]
+    assert names == [
+        "update_case", "search_v2", "ask_followups", "present_plan", "find_place", "set_place",
+    ]
     assert first["tool_choice"] == "required"
     # The vocabulary is in the fixed prompt, and the case tool closes need codes to the list.
     assert "N-FOD-02: Food Stamps and WIC" in first["messages"][0]["content"]
@@ -132,7 +137,7 @@ async def test_every_call_carries_the_routing_fields_and_the_agent_sends_its_too
 
 
 async def test_the_agent_stays_out_of_the_stream_and_the_ack_streams(wire):
-    events = await wire.run(user_text("wic"))
+    events = await wire.run(user_text("wic"), state=NO_PLACE)
     tools = [e["tool_call_name"] for e in events if e["type"] == "TOOL_CALL_START"]
     assert tools == ["show_resources"], "the agent's own tool calls must not be drawn"
     deltas = [e["delta"] for e in events if e["type"] == "TEXT_MESSAGE_CONTENT"]

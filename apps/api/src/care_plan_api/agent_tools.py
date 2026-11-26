@@ -15,6 +15,8 @@ from sune import URGENCY_CODES, Urgency, need_codes
 SEARCH = "search_v2"
 ASK = "ask_followups"
 PRESENT = "present_plan"
+FIND_PLACE = "find_place"
+SET_PLACE = "set_place"
 
 
 class SearchArgs(BaseModel):
@@ -28,6 +30,17 @@ class SearchArgs(BaseModel):
         description="2 to 6 words that name the help, not the person. No place names, no "
         "personal details, never a case note."
     )
+
+
+class FindPlaceArgs(BaseModel):
+    words: str = Field(
+        description="The place exactly as the person said it: a county, a ZIP code, a city, "
+        "or a street address. Never a guess."
+    )
+
+
+class SetPlaceArgs(BaseModel):
+    id: str = Field(description="One id that find_place returned, the place the person meant.")
 
 
 class AskArgs(BaseModel):
@@ -53,7 +66,7 @@ def _tool(name: str, description: str, model: type[BaseModel]) -> dict[str, Any]
 
 
 def agent_tools() -> list[dict[str, Any]]:
-    search = _tool(SEARCH, "Search the service directory (V2) for needs at one urgency level.", SearchArgs)
+    search = _tool(SEARCH, "Search the service directory (V2) for the active need.", SearchArgs)
     props = search["function"]["parameters"]["properties"]
     props["needs"]["items"]["enum"] = need_codes()
     props["urgency"]["enum"] = list(URGENCY_CODES)
@@ -61,4 +74,7 @@ def agent_tools() -> list[dict[str, Any]]:
         search,
         _tool(ASK, "Ask the person 1 to 3 short follow-up questions, as buttons to tap.", AskArgs),
         _tool(PRESENT, "Show services and send one or two sentences. Ends the turn.", PresentArgs),
+        _tool(FIND_PLACE, "Look up a place the person named: counties, ZIP codes, cities, "
+              "street addresses. A ZIP code is set at once.", FindPlaceArgs),
+        _tool(SET_PLACE, "Set the person's place to one find_place result.", SetPlaceArgs),
     ]

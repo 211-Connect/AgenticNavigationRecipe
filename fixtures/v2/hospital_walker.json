@@ -1,0 +1,197 @@
+{
+  "_meta": {
+    "recorded": "synthetic",
+    "note": "Hand-built from an earlier synthetic answer for the one-need-at-a-time flow (2026-11-26)."
+  },
+  "request": {
+    "query": "walker medical equipment loan seniors",
+    "needs": "N-DLC-04",
+    "urgency": "U-3",
+    "clarify": "never",
+    "region": "zip:98101",
+    "limit": "10"
+  },
+  "status": 200,
+  "body": {
+    "search": {
+      "took": 12,
+      "timed_out": false,
+      "_shards": {
+        "total": 1,
+        "successful": 1,
+        "skipped": 0,
+        "failed": 0
+      },
+      "hits": {
+        "total": {
+          "value": 9,
+          "relation": "eq"
+        },
+        "max_score": 9.87,
+        "hits": [
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-013",
+            "_score": 9.87,
+            "_source": {
+              "id": "fixture-013",
+              "service_at_location_id": "sal-fixture-013",
+              "service_id": "svc-fixture-013",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Medical Equipment Loan Closet",
+              "description": "Medical Equipment Loan Closet. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-013",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Medical Equipment Loan Closet",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Lions Club office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -117.44,
+                    47.68
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "113 Example Ave",
+                  "address_2": null,
+                  "city": "Spokane",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "99205"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-013",
+                "name": "Example Lions Club",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-DLC-04"
+            ]
+          },
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-014",
+            "_score": 9.86,
+            "_source": {
+              "id": "fixture-014",
+              "service_at_location_id": "sal-fixture-014",
+              "service_id": "svc-fixture-014",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Durable Medical Equipment Bank",
+              "description": "Durable Medical Equipment Bank. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-014",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Durable Medical Equipment Bank",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Aging Services office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -117.42,
+                    47.658
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "114 Example Ave",
+                  "address_2": null,
+                  "city": "Spokane",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "99201"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-014",
+                "name": "Example Aging Services",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-DLC-04"
+            ]
+          }
+        ]
+      }
+    },
+    "facets": [],
+    "weak_match": false,
+    "intent": {
+      "query": "walker medical equipment loan seniors",
+      "needs": [
+        {
+          "value": "N-DLC-04",
+          "source": "caller",
+          "state": "use"
+        }
+      ],
+      "urgency": {
+        "value": "U-3",
+        "source": "caller",
+        "state": "use"
+      }
+    },
+    "clarification": {
+      "rules_version": "fixture-rule-v1",
+      "questions": []
+    },
+    "model_version": "fixture-model",
+    "rules_version": "fixture-rule-v1"
+  }
+}

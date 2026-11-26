@@ -7,7 +7,7 @@ barriers are recorded and shown, but not sent (a SUNE working draft).
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -41,6 +41,11 @@ class Place(BaseModel):
     coords: tuple[float, float] | None = None
     #: Region ids such as `zip:98101` or `county:53033`.
     region: list[str] = Field(default_factory=list)
+    #: The Region's outline as GeoJSON (Polygon or MultiPolygon), from the Regions API. For
+    #: the map only: search sends the id and V2 looks up the shape itself.
+    geometry: dict[str, Any] | None = None
+    #: Shown under the map when the Regions API sends one (its licence asks for it).
+    attribution: str | None = None
 
 
 class IntentEcho(BaseModel):
@@ -96,13 +101,19 @@ class PlanNeed(BaseModel):
     intent: IntentEcho | None = None
     urgency_intent: IntentEcho | None = None
     turn: int = 0
+    #: One need at a time: `active` is the one being worked on, `waiting` ones come after
+    #: it, most urgent first, and `done` ones the person moved on from.
+    status: Literal["waiting", "active", "done"] = "waiting"
+    #: Whether the help is at, or comes from, a place near the person (sune.place_needs).
+    needs_place: bool = False
 
 
 class V2Call(BaseModel):
     """One V2 call, so anyone can rerun it with their own key."""
 
     url: str
-    purpose: Literal["search", "emergency_check"]
+    #: `place_lookup` is the Regions typeahead, `place_outline` one Region's GeoJSON.
+    purpose: Literal["search", "emergency_check", "place_lookup", "place_outline"]
     status: int = 200
     urgency: str | None = None
     needs: list[str] = Field(default_factory=list)
@@ -127,6 +138,10 @@ class CarePlan(BaseModel):
     dismissed: list[str] = Field(default_factory=list)
     case_notes: list[CaseNote] = Field(default_factory=list)
     place: Place | None = None
+    #: The person chose to search without giving a place. Never asked again.
+    place_declined: bool = False
+    #: The need being worked on now. Searches and cards are for this need only.
+    focus: str | None = None
     #: The person said they are in danger, or the agent heard it. Searches send `urgency=U-0`.
     danger: bool = False
     #: The one word E-BAR-ACCESS adds to queries, picked by the model from its detail.

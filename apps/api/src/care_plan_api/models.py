@@ -50,10 +50,15 @@ class AgentStep:
     taps: list[str] = field(default_factory=list)
     #: 0 for the first step of this run.
     step: int = 0
+    #: The active need, so one answer ("98101") can play differently in two scenarios.
+    focus: str | None = None
+    #: What started a run with no new words, and the active need: `next:N-WRK-01` after
+    #: "Next need", `skip_place:N-FOD-02` after "Search without a place".
+    trigger: str | None = None
 
 
 class PlanModel(Protocol):
-    async def ack(self, last_text: str, config: RunnableConfig) -> AIMessage: ...
+    async def ack(self, last_text: str, config: RunnableConfig, about: str | None = None) -> AIMessage: ...
 
     async def agent_step(self, step: AgentStep, config: RunnableConfig) -> AIMessage: ...
 
@@ -107,14 +112,16 @@ class OpenRouterModel:
             body["session_id"] = str(thread)[:256]
         return body
 
-    async def ack(self, last_text: str, config: RunnableConfig) -> AIMessage:
+    async def ack(self, last_text: str, config: RunnableConfig, about: str | None = None) -> AIMessage:
         # The cap goes in the body as OpenRouter's own max_tokens: langchain-openai would
         # rename a max_tokens setting to max_completion_tokens. Reasoning is off: on a
         # reasoning model it spent the whole cap thinking and the ack came back empty, and
         # it delays the first word, which is the point of the ack.
         body = {**self._body(config), "max_tokens": ACK_MAX_TOKENS, "reasoning": {"enabled": False}}
         message = await self._acker.bind(extra_body=body).ainvoke(
-            [SystemMessage(ACK_PROMPT), HumanMessage(last_text)], config=config
+            [SystemMessage(ACK_PROMPT), HumanMessage(last_text),
+             *([HumanMessage(f"[Note from the system, not from the person] {about}")] if about else [])],
+            config=config,
         )
         return AIMessage(content=str(message.content), id=message.id)
 
@@ -133,8 +140,9 @@ def load_scenarios(directory: Path | None = None) -> dict[str, dict[str, Any]]:
 class ScriptedModel:
     """Plays fixtures/scenarios: the same words (or taps) in give the same tool calls out.
 
-    A scenario turn is either `{"user": text, "steps": [...]}` or `{"taps": [values],
-    "steps": [...]}`. Each step is a list of tool calls `{"name", "args"}`. Past the last
+    A scenario turn is `{"user": text, "steps": [...]}`, `{"taps": [values], "steps": [...]}`,
+    or `{"next": need_code, "steps": [...]}` (the run "Next need" starts, keyed by the need
+    that becomes active; `skip_place` the same for "Search without a place"). Each step is a list of tool calls `{"name", "args"}`. Past the last
     step, or for words no scenario knows, the model asks what the person needs.
     """
 
@@ -157,15 +165,26 @@ class ScriptedModel:
 
     @classmethod
     def key_of(cls, turn: dict[str, Any]) -> str:
+        for trigger in ("next", "skip_place"):
+            if trigger in turn:
+                return f"{trigger}:{turn[trigger]}"
         if "taps" in turn:
             return "taps:" + ",".join(sorted(turn["taps"]))
+        if turn.get("focus"):
+            return f"{cls._key(turn['user'])}|{turn['focus']}"
         return cls._key(turn["user"])
 
-    def turn_for(self, last_text: str, taps: list[str]) -> dict[str, Any] | None:
-        key = "taps:" + ",".join(sorted(taps)) if taps else self._key(last_text)
-        return self._turns.get(key)
+    def turn_for(
+        self, last_text: str, taps: list[str], trigger: str | None = None, focus: str | None = None
+    ) -> dict[str, Any] | None:
+        if trigger:
+            return self._turns.get(trigger)
+        if taps:
+            return self._turns.get("taps:" + ",".join(sorted(taps)))
+        key = self._key(last_text)
+        return self._turns.get(f"{key}|{focus}") or self._turns.get(key)
 
-    async def ack(self, last_text: str, config: RunnableConfig) -> AIMessage:
+    async def ack(self, last_text: str, config: RunnableConfig, about: str | None = None) -> AIMessage:
         turn = self._turns.get(self._key(last_text))
         text = (turn or {}).get("ack") or CANNED_ACK
         message_id = f"ack-{uuid.uuid4()}"
@@ -175,7 +194,7 @@ class ScriptedModel:
         return AIMessage(content=text, id=message_id)
 
     async def agent_step(self, step: AgentStep, config: RunnableConfig) -> AIMessage:
-        turn = self.turn_for(step.last_text, step.taps)
+        turn = self.turn_for(step.last_text, step.taps, step.trigger, step.focus)
         steps = (turn or {}).get("steps") or UNSURE_STEPS
         # The first step "reads"; the last one, present_plan, takes as long as a written reply.
         if step.step == 0 and self._read_delay:

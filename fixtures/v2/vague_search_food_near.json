@@ -1,0 +1,196 @@
+{
+  "_meta": {
+    "recorded": "synthetic",
+    "note": "Hand-built from an earlier synthetic answer for the one-need-at-a-time flow (2026-11-26)."
+  },
+  "request": {
+    "query": "food assistance",
+    "needs": "N-FOD-01",
+    "clarify": "never",
+    "region": "zip:99201",
+    "limit": "10"
+  },
+  "status": 200,
+  "body": {
+    "search": {
+      "took": 12,
+      "timed_out": false,
+      "_shards": {
+        "total": 1,
+        "successful": 1,
+        "skipped": 0,
+        "failed": 0
+      },
+      "hits": {
+        "total": {
+          "value": 48,
+          "relation": "eq"
+        },
+        "max_score": 9.71,
+        "hits": [
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-029",
+            "_score": 9.71,
+            "_source": {
+              "id": "fixture-029",
+              "service_at_location_id": "sal-fixture-029",
+              "service_id": "svc-fixture-029",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Neighborhood Food Bank",
+              "description": "Neighborhood Food Bank. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-029",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Neighborhood Food Bank",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Food Network office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -122.48,
+                    48.75
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "129 Example Ave",
+                  "address_2": null,
+                  "city": "Bellingham",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "98225"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-029",
+                "name": "Example Food Network",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-FOD-01"
+            ]
+          },
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-030",
+            "_score": 9.7,
+            "_source": {
+              "id": "fixture-030",
+              "service_at_location_id": "sal-fixture-030",
+              "service_id": "svc-fixture-030",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Community Meal Program",
+              "description": "Community Meal Program. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-030",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Community Meal Program",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Mission office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -122.47,
+                    48.75
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "130 Example Ave",
+                  "address_2": null,
+                  "city": "Bellingham",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "98225"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-030",
+                "name": "Example Mission",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-FOD-01"
+            ]
+          }
+        ]
+      }
+    },
+    "facets": [],
+    "weak_match": true,
+    "intent": {
+      "query": "general help",
+      "needs": [
+        {
+          "value": "N-FOD-01",
+          "source": "caller",
+          "state": "use"
+        }
+      ],
+      "urgency": {
+        "value": "U-X",
+        "source": "default",
+        "state": "drop"
+      }
+    },
+    "clarification": {
+      "rules_version": "fixture-rule-v1",
+      "questions": []
+    },
+    "model_version": "fixture-model",
+    "rules_version": "fixture-rule-v1"
+  }
+}

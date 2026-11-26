@@ -99,6 +99,8 @@ def case_schema() -> dict[str, Any]:
     """`care_plan_schema` without `search_queries`, for an agent that searches with a tool."""
     schema = care_plan_schema()
     schema["properties"].pop("search_queries", None)
+    # The place is its own tools (find_place, set_place), so it holds a Region id, not words.
+    schema["properties"].pop("place", None)
     schema["description"] = (
         "What the conversation says, as SUNE codes and case notes. Send the full picture each time."
     )

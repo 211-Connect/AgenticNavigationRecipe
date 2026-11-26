@@ -1,23 +1,33 @@
 'use client';
 
 import { CopilotChat, CopilotKitProvider, useAgent, useRenderTool } from '@copilotkit/react-core/v2';
-import { ClipboardList, SquarePen } from 'lucide-react';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { ClipboardList, Map as MapIcon, MessageSquare, SquarePen } from 'lucide-react';
+import dynamic from 'next/dynamic';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { z } from 'zod';
 
-import type { QuestionPayload, ShowEmergencyArgs, ShowFollowupsArgs, ShowResourcesArgs } from '@care-plan/ui-types';
+import type { AskPlaceArgs, QuestionPayload, ShowEmergencyArgs, ShowFollowupsArgs, ShowResourcesArgs } from '@care-plan/ui-types';
 
+import { AskPlaceCard } from '@/components/ask-place-card';
 import { CarePlanCard } from '@/components/care-plan-card';
 import { EmergencyBox, EmergencyCard } from '@/components/emergency-box';
+import { NeedSteps } from '@/components/need-steps';
 import { QuestionCard } from '@/components/question-card';
 import { ResourceResults } from '@/components/resource-results';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { mapData } from '@/lib/map-data';
 import { splitNeeds } from '@/lib/plan';
 import { STARTERS } from '@/lib/starters';
 import { AGENT_ID, CarePlanProvider, useCarePlan } from '@/lib/use-care-plan';
 import { cn } from '@/lib/utils';
 import { FollowUpResults } from '@/openui/followups';
+
+/** MapLibre needs a browser: the map loads on the page only. */
+const CarePlanMap = dynamic(() => import('@/components/map/care-plan-map').then((m) => m.CarePlanMap), {
+  ssr: false,
+  loading: () => <div className="size-full bg-[#eef0f2]" aria-hidden="true" />,
+});
 
 /**
  * V2's emergency question, drawn the moment triage returns: ahead of the model and every
@@ -87,6 +97,14 @@ function AgentUi() {
   );
   useRenderTool(
     {
+      name: 'ask_place',
+      parameters: z.custom<AskPlaceArgs>(),
+      render: ({ parameters, toolCallId }) => <AskPlaceCard key={toolCallId} args={parameters ?? {}} />,
+    },
+    [],
+  );
+  useRenderTool(
+    {
       name: 'show_followups',
       parameters: z.custom<ShowFollowupsArgs>(),
       render: ({ parameters, toolCallId }) => (
@@ -137,9 +155,9 @@ function useIsWide() {
 }
 
 /**
- * On a phone the chat has the whole screen, and the care plan is one tap away in a sheet
- * that rises from the bottom. The button keeps a running count, so adding a service shows
- * up without opening it.
+ * The care plan, folded away: a sheet that rises from the bottom on a phone and slides in
+ * from the right on a wider screen, where the map has the side of the page. The button
+ * keeps a running count, so adding a service shows up without opening it.
  */
 function PlanSheet() {
   const { plan } = useCarePlan();
@@ -157,7 +175,8 @@ function PlanSheet() {
         className="shrink-0"
       >
         <ClipboardList className="size-4" aria-hidden="true" />
-        Plan
+        <span className="hidden sm:inline">Plan</span>
+        <span className="hidden lg:inline">and notes</span>
         <span
           aria-hidden="true"
           data-testid="plan-count"
@@ -176,13 +195,51 @@ function PlanSheet() {
         <DialogContent side="sheet" data-testid="care-plan-sheet" aria-describedby="plan-sheet-note">
           <DialogTitle className="sr-only">Care plan</DialogTitle>
           <DialogDescription id="plan-sheet-note" className="sr-only">
-            The needs the agent heard and the services you added.
+            The needs the agent heard, the services you added, and the case notes.
           </DialogDescription>
           <div aria-hidden="true" className="mx-auto h-1 w-10 shrink-0 rounded-full bg-border" />
           <CarePlanCard />
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+type View = 'chat' | 'map';
+
+/**
+ * On a phone the chat and the map take turns with the whole screen. The map button counts
+ * the options on it for the need being worked on, so new pins show up from the chat.
+ */
+function ViewToggle({ view, onView }: { view: View; onView: (view: View) => void }) {
+  const { plan } = useCarePlan();
+  const options = useMemo(() => mapData(plan).sites.filter((s) => s.tone === 'step').length, [plan]);
+  const item = (value: View, label: string, icon: React.ReactNode, badge?: number) => (
+    <button
+      type="button"
+      aria-label={badge ? `${label}, ${badge} on the map` : label}
+      aria-pressed={view === value}
+      data-testid={`view-${value}`}
+      onClick={() => onView(value)}
+      className={cn(
+        'flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md px-2.5 text-sm font-medium focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none',
+        view === value ? 'bg-white shadow-sm' : 'text-muted-foreground',
+      )}
+    >
+      {icon}
+      <span className="hidden min-[360px]:inline">{label}</span>
+      {badge ? (
+        <span aria-hidden="true" className="flex min-w-5 items-center justify-center rounded-full bg-brand px-1 text-[11px] font-semibold text-brand-foreground">
+          {badge}
+        </span>
+      ) : null}
+    </button>
+  );
+  return (
+    <div role="group" aria-label="Show" className="flex shrink-0 rounded-lg bg-muted p-0.5" data-testid="view-toggle">
+      {item('chat', 'Chat', <MessageSquare className="size-4" aria-hidden="true" />)}
+      {item('map', 'Map', <MapIcon className="size-4" aria-hidden="true" />, view === 'chat' ? options : 0)}
+    </div>
   );
 }
 
@@ -216,6 +273,7 @@ function NewChatButton({ onNewChat }: { onNewChat: () => void }) {
 
 export function CarePlanApp() {
   const wide = useIsWide();
+  const [view, setView] = useState<View>('chat');
   // A new chat is a new conversation thread on the agent server too, not only an empty
   // screen: the old care plan must not come back. Giving the provider a new key drops the
   // agent with its thread, its messages and its shared state, and builds a fresh one.
@@ -230,7 +288,7 @@ export function CarePlanApp() {
     >
       <CarePlanProvider>
         <AgentUi />
-        <div className="mx-auto flex h-dvh max-w-7xl flex-col pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex h-dvh max-w-[96rem] flex-col pt-[env(safe-area-inset-top)]">
           <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2 md:py-3">
             <div className="min-w-0">
               <h1 className="truncate text-base font-semibold">V2 care plan demo</h1>
@@ -240,21 +298,35 @@ export function CarePlanApp() {
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <NewChatButton onNewChat={() => setChat((n) => n + 1)} />
-              {!wide && <PlanSheet />}
+              {!wide && <ViewToggle view={view} onView={setView} />}
+              <PlanSheet />
             </div>
           </header>
+          <NeedSteps />
           <div className="flex min-h-0 flex-1">
-            <main className="flex min-h-0 min-w-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)]" aria-label="Chat">
+            {/* Both stay mounted on a phone: the chat keeps its scroll and the map its view. */}
+            <main
+              className={cn(
+                'min-h-0 min-w-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)]',
+                !wide && view === 'map' ? 'hidden' : 'flex',
+              )}
+              aria-label="Chat"
+            >
               <Starters />
               <div className="min-h-0 flex-1">
                 <CopilotChat agentId={AGENT_ID} className="h-full" />
               </div>
             </main>
-            {wide && (
-              <div className="w-96 shrink-0 overflow-y-auto border-l border-border p-4">
-                <CarePlanCard />
-              </div>
-            )}
+            <section
+              aria-label="Map"
+              data-testid="map-pane"
+              className={cn(
+                'min-h-0',
+                wide ? 'w-[44%] shrink-0 border-l border-border' : view === 'map' ? 'flex-1 pb-[env(safe-area-inset-bottom)]' : 'hidden',
+              )}
+            >
+              <CarePlanMap />
+            </section>
           </div>
         </div>
       </CarePlanProvider>

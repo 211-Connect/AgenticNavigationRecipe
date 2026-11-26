@@ -1,7 +1,7 @@
 {
   "id": "wic",
   "title": "A named program: the WIC office",
-  "proves": "A guessed need reorders and never filters.",
+  "proves": "A named program, met at a place: code asks where first. A ZIP code searches near it; \"Search without a place\" searches without one and never asks again.",
   "turns": [
     {
       "user": "Where is the WIC office?",
@@ -19,6 +19,55 @@
               "stance_direction": "S-DIR-SEEK"
             }
           },
+          {
+            "name": "search_v2",
+            "args": {
+              "needs": [
+                "N-FOD-02"
+              ],
+              "urgency": "U-X",
+              "query": "WIC office"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "user": "98101",
+      "focus": "N-FOD-02",
+      "steps": [
+        [
+          {
+            "name": "find_place",
+            "args": {
+              "words": "98101"
+            }
+          },
+          {
+            "name": "search_v2",
+            "args": {
+              "needs": [
+                "N-FOD-02"
+              ],
+              "urgency": "U-X",
+              "query": "WIC office"
+            }
+          }
+        ],
+        [
+          {
+            "name": "present_plan",
+            "args": {
+              "message": "Here are WIC offices near you. The WIC clinics come first."
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "skip_place": "N-FOD-02",
+      "steps": [
+        [
           {
             "name": "search_v2",
             "args": {

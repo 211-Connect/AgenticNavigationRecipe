@@ -47,6 +47,8 @@ def _print_new(result: dict[str, Any], seen: set[str]) -> None:
                     print(f"  [question {question['id']}] {question['stem']}")
                     for choice in question["choices"]:
                         print(f"     [{choice['value']}] {choice['label']}")
+            elif call["name"] == "ask_place":
+                print(f"  [PLACE QUESTION] {args['stem']}  ({args['note']})")
             elif call["name"] == "show_emergency":
                 numbers = ", ".join(f"{h['label']}: {h['number']}" for h in args["hotlines"])
                 print(f"  [EMERGENCY {args['placement']}] {args['stem']}  {numbers}")
@@ -108,7 +110,11 @@ async def run(args: argparse.Namespace) -> None:
     seen: set[str] = set()
     if args.scenario:
         for turn in scenarios[args.scenario]["turns"]:
-            if "taps" in turn:
+            if "next" in turn or "skip_place" in turn:
+                kind = "next_need" if "next" in turn else "skip_place"
+                print(f"\n  you tap> {'Next need' if kind == 'next_need' else 'Search without a place'}")
+                result = await graph.ainvoke({"actions": [{"type": kind}]}, config)
+            elif "taps" in turn:
                 print(f"\n  you tap> {', '.join(turn['taps'])}")
                 result = await _tap(graph, config, turn["taps"])
             else:
@@ -117,10 +123,13 @@ async def run(args: argparse.Namespace) -> None:
             _print_new(result, seen)
     else:
         while True:
-            raw = input("\nyou (text, or 'tap value[,value]')> ").strip()
+            raw = input("\nyou (text, 'tap value[,value]', 'next' or 'skip place')> ").strip()
             if raw in ("", "quit", "exit"):
                 break
-            if raw.startswith("tap "):
+            if raw in ("next", "skip place"):
+                kind = "next_need" if raw == "next" else "skip_place"
+                result = await graph.ainvoke({"actions": [{"type": kind}]}, config)
+            elif raw.startswith("tap "):
                 result = await _tap(graph, config, [v.strip() for v in raw[4:].split(",") if v.strip()])
             else:
                 result = await graph.ainvoke({"messages": [HumanMessage(content=raw)]}, config)

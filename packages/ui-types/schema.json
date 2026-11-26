@@ -1,7 +1,7 @@
 {
   "$defs": {
     "Action": {
-      "description": "A tap on a card. Applied by a reducer node: no LLM call, no V2 call.",
+      "description": "A tap on a card.\n\n`add`, `dismiss` and `remove` are applied by code: no LLM call, no V2 call.\n`next_need` closes the active need and starts the next one; `skip_place` searches the\nactive need without a place. Both start the agent, with no ack and no triage.",
       "properties": {
         "need_code": {
           "anyOf": [
@@ -16,6 +16,7 @@
           "title": "Need Code"
         },
         "resource_id": {
+          "default": "",
           "title": "Resource Id",
           "type": "string"
         },
@@ -23,17 +24,56 @@
           "enum": [
             "add",
             "dismiss",
-            "remove"
+            "remove",
+            "next_need",
+            "skip_place"
           ],
           "title": "Type",
           "type": "string"
         }
       },
       "required": [
-        "type",
-        "resource_id"
+        "type"
       ],
       "title": "Action",
+      "type": "object"
+    },
+    "AskPlaceArgs": {
+      "description": "The place question for one need. Written by code, never by the model.",
+      "properties": {
+        "kind": {
+          "default": "visit",
+          "enum": [
+            "visit",
+            "comes_to_you"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "need_code": {
+          "title": "Need Code",
+          "type": "string"
+        },
+        "need_label": {
+          "title": "Need Label",
+          "type": "string"
+        },
+        "note": {
+          "title": "Note",
+          "type": "string"
+        },
+        "stem": {
+          "title": "Stem",
+          "type": "string"
+        }
+      },
+      "required": [
+        "need_code",
+        "need_label",
+        "stem",
+        "note"
+      ],
+      "title": "AskPlaceArgs",
       "type": "object"
     },
     "CarePlan": {
@@ -76,6 +116,18 @@
           "title": "Dismissed",
           "type": "array"
         },
+        "focus": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Focus"
+        },
         "locale": {
           "default": "en",
           "title": "Locale",
@@ -105,6 +157,11 @@
             }
           ],
           "default": null
+        },
+        "place_declined": {
+          "default": false,
+          "title": "Place Declined",
+          "type": "boolean"
         },
         "stance_direction": {
           "anyOf": [
@@ -309,6 +366,18 @@
     "Place": {
       "description": "A point or a region id, never a guessed radius.",
       "properties": {
+        "attribution": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attribution"
+        },
         "coords": {
           "anyOf": [
             {
@@ -330,6 +399,19 @@
           ],
           "default": null,
           "title": "Coords"
+        },
+        "geometry": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Geometry"
         },
         "label": {
           "anyOf": [
@@ -389,6 +471,11 @@
           "title": "Label",
           "type": "string"
         },
+        "needs_place": {
+          "default": false,
+          "title": "Needs Place",
+          "type": "boolean"
+        },
         "origin": {
           "default": "model",
           "enum": [
@@ -417,6 +504,16 @@
           },
           "title": "Resources",
           "type": "array"
+        },
+        "status": {
+          "default": "waiting",
+          "enum": [
+            "waiting",
+            "active",
+            "done"
+          ],
+          "title": "Status",
+          "type": "string"
         },
         "turn": {
           "default": 0,
@@ -1035,7 +1132,9 @@
         "purpose": {
           "enum": [
             "search",
-            "emergency_check"
+            "emergency_check",
+            "place_lookup",
+            "place_outline"
           ],
           "title": "Purpose",
           "type": "string"
@@ -1112,6 +1211,9 @@
     "ask_emergency": {
       "$ref": "#/$defs/QuestionPayload"
     },
+    "ask_place": {
+      "$ref": "#/$defs/AskPlaceArgs"
+    },
     "show_emergency": {
       "$ref": "#/$defs/ShowEmergencyArgs"
     },
@@ -1134,6 +1236,7 @@
     "show_emergency",
     "ask_emergency",
     "show_followups",
+    "ask_place",
     "tap",
     "action"
   ],

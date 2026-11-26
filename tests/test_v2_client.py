@@ -213,3 +213,40 @@ def test_no_match_options_are_guesses_and_a_skipped_urgency_is_u_x(fixtures):
     urgency = response_of(fixtures, "legacy_shape").questions[1]
     assert answer_changes(urgency, [], [], []).urgency == "U-X"
     assert answer_changes(urgency, ["U-1"], [], []).urgency == "U-1"
+
+
+# ---- Regions ----
+
+
+@pytest.mark.parametrize("text, wanted", [
+    ("King County, Washington", ("King County", "WA")),
+    ("king county washington", ("king county", "WA")),
+    ("Spokane, wa", ("Spokane", "WA")),
+    ("Kansas City MO", ("Kansas City", "MO")),
+    ("Charleston, West Virginia", ("Charleston", "WV")),
+    ("Washington", ("Washington", None)),
+    ("food near me", ("food near me", None)),
+    ("King County", ("King County", None)),
+])
+def test_a_spelled_out_state_becomes_the_states_bias(text, wanted):
+    from v2_client import split_state
+
+    assert split_state(text) == wanted
+
+
+def test_a_zip_code_on_its_own_is_read_as_one():
+    from v2_client import zip_of
+
+    assert zip_of(" 98101 ") == "98101" and zip_of("98101-1234") == "98101"
+    assert zip_of("near 98101") is None and zip_of("9810") is None
+
+
+async def test_region_lookup_and_outline_take_the_v2_key_and_no_tenant(client, v2_mock):
+    found = await client.regions("King County", limit=5)
+    assert [r.id for r in found.items][:2] == ["county:48269", "county:53033"]
+    region = await client.region("county:53033")
+    assert region.geometry["type"] == "Polygon" and region.attribution.text.startswith("County data")
+    request = v2_mock.calls.last.request
+    assert request.url.path.endswith("/v1/internal/regions/county:53033")
+    assert request.headers["x-api-key"] == "test-key" and request.headers["x-api-version"] == "1"
+    assert "tenant_id" not in str(request.url) and "x-tenant-id" not in request.headers

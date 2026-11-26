@@ -28,9 +28,9 @@ class CountingModel(ScriptedModel):
         self.steps = 0
         self.seen: list = []
 
-    async def ack(self, last_text, config):
+    async def ack(self, last_text, config, about=None):
         self.acks += 1
-        return await super().ack(last_text, config)
+        return await super().ack(last_text, config, about)
 
     async def agent_step(self, step, config):
         self.steps += 1
@@ -75,6 +75,14 @@ class Session:
         self.result = await self.graph.ainvoke({"actions": [action]}, self.config)
         return self.result
 
+    async def next_need(self) -> dict[str, Any]:
+        """The "Next need" button: closes the active need and starts the next one."""
+        return await self.act(type="next_need")
+
+    async def skip_place(self) -> dict[str, Any]:
+        """"Search without a place" on the place question."""
+        return await self.act(type="skip_place")
+
     async def state(self) -> dict[str, Any]:
         return (await self.graph.aget_state(self.config)).values
 
@@ -100,6 +108,10 @@ class Session:
 
     def calls(self, purpose: str | None = None) -> list[dict[str, Any]]:
         return [c for c in self.result.get("v2_calls", []) if purpose in (None, c["purpose"])]
+
+
+#: A care plan where the person chose not to give a place: no place question, no region.
+NO_PLACE = {"place_declined": True}
 
 
 def user_text(scenario: str) -> str:

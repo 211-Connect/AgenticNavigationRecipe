@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +32,12 @@ class Settings(BaseSettings):
     #: Offline only: how long the scripted agent's first step takes. A real one takes
     #: seconds, and the ack and the emergency question come before it ends.
     offline_read_delay_ms: int = 0
+    #: Street addresses only (geocode.py). The web's public map key works here too.
+    mapbox_api_key: str = Field(
+        default="", validation_alias=AliasChoices("MAPBOX_API_KEY", "NEXT_PUBLIC_MAPBOX_API_KEY")
+    )
+    #: Postal codes the place typeahead ranks first ("WA" or "WA,OR"): a bias, not a filter.
+    v2_home_states: str = ""
     result_limit: int = 10
     #: Questions per person, not counting the emergency question. Matches Norse's guide.
     question_limit: int = 3

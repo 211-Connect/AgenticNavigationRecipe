@@ -71,7 +71,7 @@ async def test_a_turn_is_a_stream_of_agui_events():
     assert seen[0] == "RUN_STARTED" and seen[-1] == "RUN_FINISHED"
     # Cards are tool calls whose arguments are the card data.
     starts = [e for e in events if e["type"] == "TOOL_CALL_START"]
-    assert [e["tool_call_name"] for e in starts] == ["show_resources", "show_resources"]
+    assert [e["tool_call_name"] for e in starts] == ["show_resources"]  # the active need's only
     args = json.loads(next(e for e in events if e["type"] == "TOOL_CALL_ARGS")["delta"])
     assert args["need_code"] == "N-HOU-02" and args["resources"][0]["name"]
     # Two text messages: the ack before any card, the reply after them.
@@ -152,7 +152,7 @@ def test_the_server_exposes_one_agui_endpoint(monkeypatch):
     body = {
         "threadId": "t1", "runId": "r1", "tools": [], "context": [], "state": {},
         "forwardedProps": {},
-        "messages": [{"id": "m1", "role": "user", "content": user_text("wic")}],
+        "messages": [{"id": "m1", "role": "user", "content": user_text("dialysis")}],
     }
     with client.stream("POST", "/agent", json=body, headers={"accept": "text/event-stream"}) as reply:
         assert reply.status_code == 200

@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 
 from .contract import PinsResponse, SearchResponse, is_v2_body
+from .regions import RegionDetail, RegionSearch, region_url, regions_url
 from .request import DEFAULT_LOCALE, SearchParams, build_headers, build_search_url
 
 
@@ -51,9 +52,9 @@ class V2Client:
     def url_for(self, params: SearchParams, path: str = "/v2/search") -> str:
         return build_search_url(self.base_url, self.tenant_id, params, self.locale, path)
 
-    async def _get(self, url: str) -> Any:
+    async def _get(self, url: str, headers: dict[str, str] | None = None) -> Any:
         try:
-            reply = await self._http.get(url, headers=self._headers)
+            reply = await self._http.get(url, headers={**self._headers, **(headers or {})})
         except httpx.HTTPError as error:
             raise V2Error(502, {"error": "v2 search failed", "detail": type(error).__name__}, url)
         if reply.is_success:
@@ -76,6 +77,18 @@ class V2Client:
     async def pins(self, params: SearchParams) -> PinsResponse:
         url = self.url_for(params, "/v2/search/pins")
         return PinsResponse.model_validate(await self._get(url))
+
+    async def regions(
+        self, q: str, types: tuple[str, ...] = (), states: tuple[str, ...] = (), limit: int = 5
+    ) -> RegionSearch:
+        """The Regions typeahead: typed words to ranked Region ids. No geometry."""
+        url = regions_url(self.base_url, q, types, states, limit)
+        return RegionSearch.model_validate(await self._get(url, {"x-api-version": "1"}))
+
+    async def region(self, region_id: str) -> RegionDetail:
+        """One Region with its GeoJSON outline."""
+        url = region_url(self.base_url, region_id)
+        return RegionDetail.model_validate(await self._get(url, {"x-api-version": "1"}))
 
     async def aclose(self) -> None:
         await self._http.aclose()

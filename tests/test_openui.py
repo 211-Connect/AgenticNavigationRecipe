@@ -54,30 +54,36 @@ def test_the_fit_line_says_why_an_option_is_there():
 async def test_each_group_of_results_carries_an_openui_carousel():
     s = Session()
     await s.say(user_text("veteran"))
-    home, job = [c["args"] for c in s.tool_calls("show_resources")]
+    (home,) = [c["args"] for c in s.tool_calls("show_resources")]
     lines = home["ui"].split("\n")
     assert lines[0] == (
         'root = ResourceCarousel("N-HOU-02", "Keeping My Home", "U-3", "Ongoing", '
-        '"rent assistance job search help veterans", 37, [o1, o2, o3, o4])'
+        '"rent assistance veterans", 5, [o1, o2, o3, o4])'
     )
-    # One option per candidate, in V2's order, with V2's own words.
+    # One option per candidate, in V2's order, with V2's own words. One need was sent, so
+    # the fit line names it; the chips still show every need the service covers.
     assert len(lines) == 1 + len(home["resources"]) == 5
     assert lines[1].startswith(
         'o1 = ResourceOption("fixture-002", "Veterans Housing and Employment Program", '
-        '"Example Veterans Services", "Covers all 2 of your needs", ["Keeping My Home", "Finding a Job"]'
+        '"Example Veterans Services", "Covers Keeping My Home", ["Keeping My Home", "Finding a Job"]'
     )
-    assert '"Covers 1 of your 2 needs"' in lines[3]
     for resource in home["resources"]:
         assert resource["phone"] in home["ui"] and resource["name"] in home["ui"]
-    assert "test-key" not in home["ui"] and job["ui"].startswith('root = ResourceCarousel("N-WRK-01"')
+    assert "test-key" not in home["ui"]
 
 
 async def test_the_golden_files_are_what_the_agent_writes():
     wanted: dict[str, str] = {}
-    for scenario, index, name in (("veteran", 0, "veteran_home"), ("hospital", 2, "hospital_walker")):
-        s = Session()
-        await s.say(user_text(scenario))
-        wanted[name] = s.tool_calls("show_resources")[index]["args"]["ui"] + "\n"
+    s = Session()
+    await s.say(user_text("veteran"))
+    wanted["veteran_home"] = s.tool_calls("show_resources")[0]["args"]["ui"] + "\n"
+    # The walker is the hospital's last need: its place, then two taps on Next need.
+    s = Session()
+    for words in (user_text("hospital"), "98101"):
+        await s.say(words)
+    await s.next_need()
+    await s.next_need()
+    wanted["hospital_walker"] = s.tool_calls("show_resources")[-1]["args"]["ui"] + "\n"
     hostile = Resource(
         id="x-1", name='The "Open Door"\nCenter', organization=None, phone="(555) 010-0000",
         description="Line one\nLine two — ünï $var {braces} @Run", matched_needs=["N-FOD-01"],

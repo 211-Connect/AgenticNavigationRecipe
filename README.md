@@ -41,12 +41,12 @@ recorded V2 answers, and the six example buttons above the chat all work.
 
 | Button | What it shows |
 | --- | --- |
-| The veteran | Several needs in one V2 call. Services that cover every need come first. |
-| Home from hospital | Urgency is held per need. Needs that share a level go in one call. |
+| The veteran | One need at a time: rent first, then "Next need" for jobs. Jobs are met at a place, so the agent asks where; "King County" becomes a Region, its outline on the map, and `region=` on the search. |
+| Home from hospital | Urgency sets the order: the two needs for today come first, one at a time. Help that comes to the home needs a place too; a ZIP code is set with no lookup. |
 | Shutoff notice | Same-day urgency. Triage's soft emergency question is a card, not a popup; a tap on it refines the plan. |
-| WIC office | A named program. The need reorders results and never filters them. |
+| WIC office | A named program, at a place. "Search without a place" searches anyway and never asks again. |
 | Not safe at home | The emergency question comes first, as a popup with tap-to-call hotlines, while the model is still working. "Yes" sends U-0. |
-| Not sure | The model is not confident, so it asks in its own words. A tap made while it works is held, then refines the plan. |
+| Not sure | The model is not confident, so it asks in its own words. A tap made while it works is held, then refines the plan; food is at a place, so the agent then asks where. |
 
 Beside each value in the care plan the page shows V2's echo: `caller` or `inferred`, and
 `use` or `ask`. "V2 calls" lists the URL of every call. A URL holds no key, so you can rerun
@@ -68,16 +68,51 @@ A reader on another stack copies `v2_client` and `sune` and replaces the rest.
 
 ## How a turn works
 
-One graph, one path (`apps/api/src/care_plan_api/graph.py`):
+One graph that builds the plan one need at a time (`apps/api/src/care_plan_api/graph.py`):
 
 ```
 START ─► route
           ├─ card tap, skipped safety question ───────────────────────► END   (no model)
-          ├─ held taps ─────────────────────────► agent ⇄ tools ──────► END   (no ack, no triage)
+          ├─ Next need, every need done ────────────► wrap_up ────────► END   (no model)
+          ├─ Next need, skip place, held taps ─┬─► ask_place ─────────► END   (no model)
+          │                                    └─► agent ⇄ tools ─────► END   (no ack, no triage)
           └─ new message ─► fan_out ─► ack ───────────────────────────► END
                                     ─► triage ────────────────────────► END
                                     ─► agent ⇄ tools ─► (finish) ─────► END
 ```
+
+### One need at a time
+
+Every need the person names goes in the case, but one is **active** (`care_plan.focus`);
+the rest wait. Code picks it (`plan_ops.refocus`): a safety need first once the person is
+in danger, then urgency (`U-0` first, `U-X` last), then the order the person said them.
+
+- Every search is for the active need, and only its cards are drawn. A search for a need
+  that waits is not run; one for a need the person brings up in a later message makes it
+  active (they asked for it now). A new `U-0` or `U-1` need takes the focus by itself.
+- The page shows the needs as steps above the chat and map, with **Next need**. It is a
+  card action (`next_need`): code marks the need done and makes the next one active, and
+  the agent searches it with no new words (no ack, no triage). After the last need, code
+  wraps up with no model call.
+- Each need's status (`active`, `waiting`, `done`) is in the care plan the page reads.
+
+### The place
+
+A food bank, a clinic or a WIC office is a place the person goes; in-home care, home
+repairs and rides come to them. Either way the search has to know where they are. Which
+needs those are is a code table (`packages/sune/src/sune/place_needs.py`), not the model's
+call, so the same need asks on every model. Phone and online help (benefits, legal advice
+lines, rent and utility programs) needs no place.
+
+- When the active need is in the table and the place is not known, code does not search
+  it. It draws `ask_place` instead: "Where should I look for …? A county, ZIP code or city
+  is enough." A county or a ZIP code is what people tell most easily; a street address is
+  only used if they offer it.
+- The answer is a new message (triage reads it too). The agent calls `find_place` with the
+  words, then `set_place` with the result the person meant, or asks with a follow-up when
+  two could fit. A ZIP code on its own is set at once. "Search without a place"
+  (`skip_place`) searches anyway, and code never asks again.
+- No wait in danger: once the person is in danger, safety help is searched with no place.
 
 1. **Route.** Applies card actions and the taps held on the page, then picks a branch.
 2. **Fan out.** A new message starts three branches together:
@@ -91,10 +126,12 @@ START ─► route
 
    | Tool | What the model sends | What code does |
    | --- | --- | --- |
-   | `update_case` | Needs, urgency per need, characteristics, barriers, case notes, place. | Checks every code against SUNE and writes the care plan. |
-   | `search_v2` | Needs, one urgency, a query. | Builds the URL (`clarify=never`, `U-0` once the person is in danger, the case-note check), calls V2, files the hits, returns a short list. |
+   | `update_case` | Needs, urgency per need, characteristics, barriers, case notes. | Checks every code against SUNE, writes the care plan, and picks the active need. |
+   | `find_place` | The person's words for a place. | Calls the Regions typeahead (a spelled-out state becomes its `states` bias), or Mapbox for a street address. Sets a lone ZIP code at once. |
+   | `set_place` | One id `find_place` returned. | Fetches the Region's GeoJSON outline for the map and keeps the id for `region=`. |
+   | `search_v2` | The active need, a query. | Builds the URL (the need's own urgency, `region=`, `clarify=never`, `U-0` once the person is in danger, the case-note check), calls V2, files the hits, returns a short list. Waits for a place when the need is met near the person. |
    | `ask_followups` | 1 to 3 questions, as an OpenUI Lang program. | Parses it against the question library, drops it if anything is outside it or the rules, writes it again, and draws it without blocking. |
-   | `present_plan` | Service ids, best first, and one or two sentences. | Draws only services a V2 answer sent, and the sentences (never a phone number). Ends the turn. |
+   | `present_plan` | Service ids, best first, and one or two sentences. | Draws only the active need's services, only ones a V2 answer sent, and the sentences (never a phone number). Ends the turn. |
 
    Limits per turn: 4 searches, 3 follow-up questions, 6 model steps. A limit reached
    means code presents what was found (`finish`).
@@ -118,9 +155,10 @@ asks its own follow-up questions; it can also search by words only.
 
 ## Planned: the next flow
 
-**Status: agreed on 2026-11-26.** Steps 1 (ack and triage, one mode) and 2 (the agent loop,
-`ask_followups`, held taps) are built, and "How a turn works" above describes them. Steps 3
-to 5 are not built yet.
+**Status: agreed on 2026-11-26.** Steps 1 (ack and triage, one mode), 2 (the agent loop,
+`ask_followups`, held taps) and 3 (place, over the Regions API) are built, with two
+additions agreed the same day: one need at a time, and the map. "How a turn works" above
+describes them. Steps 4 and 5 are not built yet.
 
 ### What was decided
 
@@ -255,21 +293,34 @@ own coords.
 
 ### Place
 
-The Regions typeahead takes the V2 key through the gateway (Norse-API #380, on dev from
-2026-11-26):
+Built (`packages/v2_client/src/v2_client/regions.py`). Both Regions routes take the V2 key
+through the gateway (Norse-API #380, on dev from 2026-11-26), with `x-api-version: 1` and
+no tenant (Regions are not tenant data):
 
 ```
-GET {V2_BASE_URL}/v1/internal/regions?q=king&types=county&states=WA
+GET {V2_BASE_URL}/v1/internal/regions?q=king county&states=WA&limit=5    the typeahead
+GET {V2_BASE_URL}/v1/internal/regions/county:53033                      one Region and its GeoJSON
 x-api-key: <your V2 key>
 ```
 
-It answers `{ items: [{ id, type, name, state, centroid }] }`, and the `id` goes into
-`region=` on search. The agent server makes the call; the browser never sees the key. A
-5-digit ZIP needs no lookup: it is `zip:98101`.
+The typeahead answers `{ items: [{ id, type, name, state, centroid }] }`, and the `id` goes
+into `region=` on search. The lookup answers the same with `geometry` (Polygon or
+MultiPolygon) and, for counties, an `attribution` the map shows. The agent server makes
+both calls; the browser never sees the key. A 5-digit ZIP needs no typeahead: it is
+`zip:98101`.
+
+- The typeahead needs every word to match, and names hold the postal code ("King County,
+  WA"), so "King County, Washington" finds nothing as typed. Code sends the state as
+  `states` and the rest as `q`. `V2_HOME_STATES` biases the rest.
+- It has no cities, but a city finds its ZIP codes ("98101 — Seattle, WA").
+- The public `GET /v1/regions/{id}` answers the same body but wants an `x-tenant-id`
+  header (checked live on 2026-11-26); the internal route is used.
+- A street address goes to Mapbox forward geocoding, only when the words look like an
+  address, the Regions API found nothing, and a Mapbox key is set.
 
 - ZIP centroids on dev are not reliable: on 2026-11-26 every `981xx` ZIP had the same
-  point, the middle of King County. Distance is measured from the person's coordinates or
-  the Region's outline, not from a ZIP centroid.
+  point, the middle of King County. A county's centroid is often in its empty half. So a
+  Region keeps no point, and a distance is shown only from a street address.
 - The route is under `/internal/`. If the gateway ever blocks `/internal/*` (ISS-1887),
   it has to leave `/internal/regions` open.
 
@@ -311,7 +362,7 @@ latency guide:
 1. **Ack and triage.** `fan_out`, the streamed ack, triage at the start of the turn. Remove
    the mode toggle and relay mode.
 2. **The agent loop and `ask_followups`.** Tools, the question library, held taps.
-3. **Place.** `find_place` over the Regions typeahead.
+3. **Place.** `find_place` over the Regions typeahead. Built, with one need at a time and the map.
 4. **Case notes and bundles.** `addresses`, the coverage check, bundle ranking, the
    "What you told us" view.
 5. **A simpler page.** One message box, the plan as "what you told us → what helps", and the
@@ -327,10 +378,12 @@ model and recorded V2 answers.
 | Ack and short message | `TEXT_MESSAGE_*` | the `ack` node, and `present_plan`'s sentences | the default chat message |
 | Resource and emergency cards | `TOOL_CALL_*` | a UI tool call whose arguments are the card data | `useRenderTool` |
 | Search results as a carousel | inside `show_resources`: its `ui` argument | an OpenUI Lang program, written by code | the OpenUI `Renderer` and the page's component library |
+| "Where should I look?" | `TOOL_CALL_*` (`ask_place`) | the `ask_place` node, or the place gate in `tools` | `useRenderTool` (`ask-place-card.tsx`) |
+| The map, the steps | `STATE_SNAPSHOT` | `care_plan.focus`, each need's `status` and candidates' `coords`, `care_plan.place.geometry` | `useAgent` (`lib/map-data.ts`) |
 | Care plan, intent echo, V2 URLs | `STATE_SNAPSHOT` | the graph's shared state | `useAgent` |
 | Emergency question, at once | `TOOL_CALL_*` (`ask_emergency`) | the `triage` node | `useRenderTool` |
 | Follow-up questions | `TOOL_CALL_*` (`show_followups`): its `ui` is OpenUI Lang | `ask_followups`, checked and rewritten by code | `useRenderTool` and the follow-up library |
-| Answers, add, dismiss, remove | held, then a state write (`taps`, `actions`) and a run | the `route` node | `agent.setState` |
+| Answers, add, dismiss, remove, next need, skip place | held, then a state write (`taps`, `actions`) and a run | the `route` node | `agent.setState` |
 | Start, end, errors | `RUN_STARTED`, `RUN_FINISHED`, `RUN_ERROR` | `ag-ui-langgraph` | loading and error states |
 
 AG-UI fixes the envelope. The agent's Pydantic models fix what goes inside
@@ -342,7 +395,7 @@ What a fork changes:
 - **Another agent framework** only has to emit these events on `POST /agent`.
 - **Another web server** only has to forward them (`apps/web/src/app/api/copilotkit`). This is
   where sign-in and rate limits go.
-- **Another client** only has to read them and know the four UI tool names.
+- **Another client** only has to read them and know the five UI tool names.
 
 ## Search results: an OpenUI carousel
 
@@ -377,16 +430,39 @@ Only `@openuidev/react-lang` is used: the language, the parser and the renderer.
 own component kit is not installed. To let a model compose the UI instead,
 `carePlanLibrary.prompt()` returns the same contract as a system prompt.
 
+## The map
+
+The right side of the page is a map, drawn the way Norse draws its search map
+(`apps/web/src/components/map/`, ported from Norse's MapLibre adapter): the same style
+(`NEXT_PUBLIC_MAPLIBRE_STYLE_URL`, with the pmtiles protocol), the same circles that grow
+with the zoom, popup card, zoom buttons, legend and search-area outline (`#2563eb`).
+
+- **Dark circles** are the options for the active need, like the results on Norse's list
+  page. **Light circles** are services already in the plan, from any need. Services at one
+  address share a circle, and its popup lists them.
+- The person's **area** is the Region's outline from the Regions API. The view frames the
+  area and the active need's options together, since an area search also lists services
+  that only serve the area. A street address is a yellow pin.
+- A popup can add the service to the plan, as its card does, and opens directions.
+- Without a style URL the map draws on a plain background, so pins and areas still show.
+  `next.config.ts` reads `NEXT_PUBLIC_MAP*` from the root `.env`; Docker takes the style
+  URL as a build argument.
+- What the map shows is a pure function of the shared state (`apps/web/src/lib/map-data.ts`).
+
+The care plan and case notes are folded away: **Plan and notes** in the header opens them.
+
 ## Phone first
 
 The page is laid out for a phone first and widens from there.
 
-- **Phone:** the chat has the whole screen. The care plan is a sheet that rises from the
-  bottom, opened from a button in the header that keeps a count of the services added. A
-  carousel shows one option with the next peeking in, and a swipe picks. A card's main
-  action spans the card. Details and the emergency question open as full-width sheets.
-- **From 768px:** the care plan sits beside the chat, the carousel gets arrows, and controls
-  tighten for a pointer.
+- **Phone:** the chat has the whole screen, and **Chat | Map** in the header swaps it for the
+  map. Both stay mounted, so each keeps its place. The Map button counts the options waiting
+  on it. The needs' steps and **Next** stay above both. The care plan is a sheet that rises
+  from the bottom, opened from a button in the header that keeps a count of the services
+  added. A carousel shows one option with the next peeking in, and a swipe picks. A card's
+  main action spans the card. Details and the emergency question open as full-width sheets.
+- **From 768px:** the map sits beside the chat and the plan slides in from the right. The
+  carousel gets arrows, and controls tighten for a pointer.
 - Every control is a 44px target on a phone, nothing scrolls sideways down to 320px, inputs
   are 16px so iOS does not zoom, and the layout keeps clear of the notch and home bar.
 
@@ -404,6 +480,9 @@ The page is laid out for a phone first and widens from there.
   by the need names, and a test checks every scripted conversation.
 - The emergency check does send the person's own words to V2, once per message. V2 logs
   queries, as v1 does today.
+- A place is asked for only when the active need is met near the person, a county or ZIP
+  code first, and "Search without a place" is always offered. A street address reaches
+  Mapbox only when the person typed one and a key is set.
 - Immigration status and identity are recorded only when the person states them. They are
   never asked for and never inferred.
 - Conversation text reaches OpenRouter and the model provider it routes to. The agent asks
@@ -439,7 +518,10 @@ uv run care-plan                      # OpenRouter and live V2, needs .env
 | `V2_TENANT_ID`, `V2_API_KEY` | Issued by Connect211. The key's scopes decide which tenants it may read. |
 | `V2_LOCALE` | Exactly one supported language code, such as `en` or `es`. |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | Your key, and any model with reliable tool calling. |
-| `DEMO_OFFLINE` | `1` for the scripted model and recorded V2 answers. |
+| `DEMO_OFFLINE` | `1` for the scripted model and recorded V2 answers (and Regions answers, `fixtures/regions/`). |
+| `V2_HOME_STATES` | Postal codes the place lookup ranks first, such as `WA`. A bias, not a filter. |
+| `NEXT_PUBLIC_MAPLIBRE_STYLE_URL` | The map style (public). Empty: a plain background. |
+| `NEXT_PUBLIC_MAPBOX_API_KEY` | Optional. The agent server geocodes a typed street address with it. |
 | `AGENT_URL` | Web server only: where the agent server is. Compose sets it. |
 
 ## What V2 does that this relies on
@@ -463,8 +545,10 @@ The request and response shapes are a draft until the V2 ADR is accepted.
   not recorded. `make smoke` checks the same requests live; `--record DIR` saves real answers.
 - The needs list is pinned from SUNE v1 because V2 has no needs endpoint yet. Re-pin with
   `make pin-sune` when the vocabulary changes.
-- Place is a ZIP code only. Turning a spoken place into coordinates needs v1 geocoding, which
-  is not wired.
+- The Regions typeahead has no cities of its own; a city finds its ZIP codes. Street
+  addresses need a Mapbox key.
+- The circles on the map are reachable by mouse and touch, not by keyboard. The same
+  services are in the chat's carousel, which is.
 - Stance, characteristics and barriers are extracted and shown as "coming soon". V2 does not
   read them yet.
-- No map, no stored conversations, English interface only.
+- No stored conversations, English interface only.

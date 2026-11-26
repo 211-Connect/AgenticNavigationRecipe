@@ -52,7 +52,7 @@ describe('what the agent writes, read by the page library', () => {
     const { root } = parse(golden('veteran_home'));
     expect(root.props).toMatchObject({
       needCode: 'N-HOU-02', needLabel: 'Keeping My Home', urgency: 'U-3', urgencyLabel: 'Ongoing',
-      query: 'rent assistance job search help veterans', total: 37,
+      query: 'rent assistance veterans', total: 5,
     });
     const options = root.props.options as Node[];
     expect(options).toHaveLength(4);
@@ -61,7 +61,7 @@ describe('what the agent writes, read by the page library', () => {
       id: 'fixture-002',
       name: 'Veterans Housing and Employment Program',
       organization: 'Example Veterans Services',
-      fit: 'Covers all 2 of your needs',
+      fit: 'Covers Keeping My Home',
       covers: ['Keeping My Home', 'Finding a Job'],
       hours: 'Mon-Fri 9:00 am - 5:00 pm',
       phone: '(555) 010-002',
@@ -97,7 +97,7 @@ describe('the carousel, rendered from an OpenUI program', () => {
     const options = screen.getAllByRole('radio');
     expect(options).toHaveLength(4);
     expect(options[0].getAttribute('aria-checked')).toBe('true');
-    expect(within(options[0]).getByText('Covers all 2 of your needs')).toBeTruthy();
+    expect(within(options[0]).getByText('Covers Keeping My Home')).toBeTruthy();
     expect(within(options[0]).getByText('Option 1 of 4')).toBeTruthy();
     const card = screen.getByTestId('resource-card');
     expect(card.getAttribute('data-resource-id')).toBe('fixture-002');

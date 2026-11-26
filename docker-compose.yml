@@ -24,6 +24,9 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      args:
+        # Public: the map style the page loads (compose reads it from .env).
+        NEXT_PUBLIC_MAPLIBRE_STYLE_URL: ${NEXT_PUBLIC_MAPLIBRE_STYLE_URL:-}
     environment:
       AGENT_URL: http://api:8000/agent
       # CopilotKit's runtime reports anonymous usage unless told not to.

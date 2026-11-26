@@ -24,6 +24,9 @@ SHOW_EMERGENCY = "show_emergency"
 ASK_EMERGENCY = "ask_emergency"
 #: Follow-up questions the model wrote in OpenUI Lang, checked and rewritten by code.
 SHOW_FOLLOWUPS = "show_followups"
+#: "Where should I look?": drawn by code when the active need is met near the person and
+#: the place is not known. Typed words are a new message; "search without a place" an action.
+ASK_PLACE = "ask_place"
 Placement = Literal["popup", "before_results", "with_results"]
 
 
@@ -62,6 +65,17 @@ class ShowEmergencyArgs(BaseModel):
     #: The id of an emergency question drawn earlier (`ask_emergency`) that this card
     #: closes: the hotlines already answer it, so nobody has to.
     replaces: str | None = None
+
+
+class AskPlaceArgs(BaseModel):
+    """The place question for one need. Written by code, never by the model."""
+
+    need_code: str
+    need_label: str
+    #: `visit`: the person goes there. `comes_to_you`: the help comes to their home.
+    kind: Literal["visit", "comes_to_you"] = "visit"
+    stem: str
+    note: str
 
 
 class FollowUpChoice(BaseModel):
@@ -125,10 +139,15 @@ class Tap(BaseModel):
 
 
 class Action(BaseModel):
-    """A tap on a card. Applied by a reducer node: no LLM call, no V2 call."""
+    """A tap on a card.
 
-    type: Literal["add", "dismiss", "remove"]
-    resource_id: str
+    `add`, `dismiss` and `remove` are applied by code: no LLM call, no V2 call.
+    `next_need` closes the active need and starts the next one; `skip_place` searches the
+    active need without a place. Both start the agent, with no ack and no triage.
+    """
+
+    type: Literal["add", "dismiss", "remove", "next_need", "skip_place"]
+    resource_id: str = ""
     need_code: str | None = None
 
 
@@ -149,5 +168,6 @@ class UiContract(BaseModel):
     show_emergency: ShowEmergencyArgs
     ask_emergency: QuestionPayload
     show_followups: ShowFollowupsArgs
+    ask_place: AskPlaceArgs
     tap: Tap
     action: Action

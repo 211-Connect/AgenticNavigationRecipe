@@ -129,15 +129,15 @@ async def test_the_reply_does_not_repeat_the_ack():
 async def test_mode_is_gone_from_shared_state():
     assert "mode" not in SharedState.model_fields
     wire = Wire()
-    events = await wire.run(user_text("wic"))
+    events = await wire.run(user_text("dialysis"))
     for event in events:
         if event["type"] == "STATE_SNAPSHOT":
             assert "mode" not in event["snapshot"]
     # A page that still sends a mode is ignored: one path, agent-led.
     s = Session()
-    await s.say(user_text("wic"), mode="relay")
+    await s.say(user_text("dialysis"), mode="relay")
     p = dict(parse_qsl(urlsplit(s.calls("search")[0]["url"]).query))
-    assert p["needs"] == "N-FOD-02" and p["clarify"] == "never"
+    assert p["needs"] == "N-HOU-05" and p["clarify"] == "never"
     assert "mode" not in s.result
     types = (ROOT / "packages/ui-types/src/index.ts").read_text(encoding="utf-8")
     shared = types[types.index("export interface SharedState"):]

@@ -1,7 +1,7 @@
 {
   "id": "hospital",
   "title": "The 82-year-old just home from hospital",
-  "proves": "Urgency held per need; needs that share a level go in one call.",
+  "proves": "Urgency per need sets the order: the two needs for today come first, one at a time. Help that comes to the home needs a place: a ZIP code is set at once.",
   "turns": [
     {
       "user": "My mom is 82 and just got home from the hospital. She needs help bathing and meals starting today, and at some point a walker.",
@@ -41,13 +41,76 @@
             "name": "search_v2",
             "args": {
               "needs": [
-                "N-DLC-01",
+                "N-DLC-01"
+              ],
+              "urgency": "U-1",
+              "query": "in-home care"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "user": "98101",
+      "focus": "N-DLC-01",
+      "steps": [
+        [
+          {
+            "name": "find_place",
+            "args": {
+              "words": "98101"
+            }
+          },
+          {
+            "name": "search_v2",
+            "args": {
+              "needs": [
+                "N-DLC-01"
+              ],
+              "urgency": "U-1",
+              "query": "in-home care"
+            }
+          }
+        ],
+        [
+          {
+            "name": "present_plan",
+            "args": {
+              "message": "Here is help with bathing and everyday care that can start today. Meals come next, then the walker."
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "next": "N-FOD-04",
+      "steps": [
+        [
+          {
+            "name": "search_v2",
+            "args": {
+              "needs": [
                 "N-FOD-04"
               ],
               "urgency": "U-1",
-              "query": "in-home care meal delivery"
+              "query": "meal delivery"
             }
-          },
+          }
+        ],
+        [
+          {
+            "name": "present_plan",
+            "args": {
+              "message": "These bring meals to her home. The walker is last."
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "next": "N-DLC-04",
+      "steps": [
+        [
           {
             "name": "search_v2",
             "args": {
@@ -63,7 +126,7 @@
           {
             "name": "present_plan",
             "args": {
-              "message": "That is a lot to take on the day she comes home. I looked for help with bathing and meals that can start today, and separately for a walker, which is less urgent."
+              "message": "And these lend walkers and other equipment. That is the last need."
             }
           }
         ]

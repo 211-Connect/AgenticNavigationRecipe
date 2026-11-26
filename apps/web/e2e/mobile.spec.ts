@@ -27,8 +27,9 @@ const smallTargets = (page: Page, scope: string) =>
 test('the chat has the whole screen and the plan is a sheet', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByTestId('starters')).toBeVisible();
-  // No sidebar on a phone.
+  // No sidebar on a phone, and the map waits behind its button.
   await expect(page.getByTestId('care-plan')).toHaveCount(0);
+  await expect(page.getByTestId('map-pane')).toBeHidden();
   expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
   expect(await smallTargets(page, 'header')).toEqual([]);
   expect(await smallTargets(page, '[data-testid="starters"]')).toEqual([]);
@@ -121,7 +122,41 @@ test('follow-up questions fit a phone', async ({ page }) => {
   expect(await smallTargets(page, '[data-testid="followups"]')).toEqual([]);
   expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
   await followups.getByRole('button', { name: 'Money for food' }).tap();
-  await expect(page.getByTestId('resource-group')).toHaveCount(1);
+  // Food is met at a place: the place question fits a phone too, with a 16px input.
+  const ask = page.getByTestId('ask-place');
+  await expect(ask).toBeVisible();
+  expect(await smallTargets(page, '[data-testid="ask-place"]')).toEqual([]);
+  const size = await ask.getByRole('textbox').evaluate((el) => getComputedStyle(el).fontSize);
+  expect(size).toBe('16px');
+  expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+});
+
+test('chat and map take turns with the screen on a phone', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'The veteran' }).click();
+  await expect(page.getByTestId('resource-group').first()).toBeVisible();
+  // The map button counts the pins waiting on it.
+  const toMap = page.getByTestId('view-map');
+  await expect(toMap).toContainText('4');
+  expect(await smallTargets(page, 'header')).toEqual([]);
+  expect(await smallTargets(page, '[data-testid="need-steps"]')).toEqual([]);
+
+  await toMap.tap();
+  await expect(toMap).toHaveAttribute('aria-pressed', 'true');
+  const pane = page.getByTestId('map-pane');
+  await expect(pane).toBeVisible();
+  await expect(page.getByRole('main', { name: 'Chat' })).toBeHidden();
+  const box = (await pane.boundingBox())!;
+  expect(Math.round(box.width)).toBe(390);
+  await expect(page.getByTestId('care-plan-map')).toHaveAttribute('data-step-sites', '4');
+  // The step bar stays: the next need is one tap away from the map too.
+  await expect(page.getByTestId('next-need')).toBeVisible();
+  expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+
+  // Back to the chat, where it was.
+  await page.getByTestId('view-chat').tap();
+  await expect(pane).toBeHidden();
+  await expect(page.getByTestId('resource-group').first()).toBeVisible();
 });
 
 test('new chat is one tap on a phone', async ({ page }) => {
@@ -141,7 +176,14 @@ test('nothing scrolls sideways at 320', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Home from hospital' }).click();
-  await expect(page.getByTestId('resource-group')).toHaveCount(3);
+  await expect(page.getByTestId('ask-place')).toBeVisible();
+  expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+  await page.getByTestId('ask-place').getByRole('textbox').fill('98101');
+  await page.getByTestId('ask-place').getByRole('button', { name: 'Search here' }).tap();
+  await expect(page.getByTestId('resource-group')).toHaveCount(1);
+  expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+  await page.getByTestId('view-map').tap();
+  await expect(page.getByTestId('map-pane')).toBeVisible();
   expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
   await page.getByRole('button', { name: /Care plan/ }).tap();
   await expect(page.getByTestId('care-plan-sheet')).toBeVisible();

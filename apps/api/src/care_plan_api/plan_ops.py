@@ -20,6 +20,7 @@ from sune import (
     Resource,
     label_of,
     need_label,
+    needs_place,
 )
 from v2_client import Answer, Hit, SearchResponse
 
@@ -91,6 +92,77 @@ def apply_update(plan: CarePlan, update: CarePlanUpdate, turn: int) -> CarePlan:
 
 def sendable_needs(plan: CarePlan) -> list[PlanNeed]:
     return [n for n in plan.needs if n.origin in SENDABLE and n.code != UNKNOWN_NEED]
+
+
+#: A new need this urgent takes the focus from a less urgent one.
+PREEMPTS = ("U-0", "U-1")
+
+
+def refocus(plan: CarePlan) -> CarePlan:
+    """One need at a time: keep the active need, or make the most urgent waiting one active.
+
+    Order: a safety need first once the person is in danger, then urgency (U-0 first, U-X
+    last), then the order the person said them. A new U-0 or U-1 need takes the focus from a
+    less urgent one, which goes back to waiting. Works in place, and returns the plan.
+    """
+    own = sendable_needs(plan)
+    for need in own:
+        need.needs_place = needs_place(need.code)
+
+    def rank(need: PlanNeed) -> tuple[int, int, int]:
+        safety = 0 if plan.danger and need.code.startswith("N-SAF") else 1
+        return (safety, URGENCY_ORDER.index(need.urgency), own.index(need))
+
+    waiting = [n for n in own if n.status == "waiting"]
+    current = next((n for n in own if n.code == plan.focus and n.status == "active"), None)
+    if current is not None and waiting:
+        best = min(waiting, key=rank)
+        if best.urgency in PREEMPTS and rank(best) < rank(current):
+            current.status = "waiting"
+            current = None
+    if current is None:
+        current = min(waiting, key=rank) if waiting else None
+    for need in own:
+        if need.status == "active" and need is not current:
+            need.status = "waiting"
+    if current is not None:
+        current.status = "active"
+    plan.focus = current.code if current else None
+    return plan
+
+
+def switch_focus(plan: CarePlan, code: str) -> CarePlan:
+    """The person asked about another need now: it becomes active, and the old one waits."""
+    target = plan.need(code)
+    if target is None or target.status == "done":
+        return plan
+    for need in plan.needs:
+        if need.status == "active":
+            need.status = "waiting"
+    target.status = "active"
+    plan.focus = code
+    return plan
+
+
+def advance(plan: CarePlan) -> CarePlan:
+    """The person is done with the active need: mark it done and pick the next one."""
+    need = plan.need(plan.focus) if plan.focus else None
+    if need is not None:
+        need.status = "done"
+    plan.focus = None
+    return refocus(plan)
+
+
+def place_gate(plan: CarePlan) -> bool:
+    """True when the active need is met near the person and code does not know where yet."""
+    need = plan.need(plan.focus) if plan.focus else None
+    return bool(
+        need is not None
+        and need.needs_place
+        and plan.place is None
+        and not plan.place_declined
+        and not plan.danger
+    )
 
 
 def urgency_groups(needs: list[PlanNeed]) -> list[tuple[str, list[PlanNeed]]]:

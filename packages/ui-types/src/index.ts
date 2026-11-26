@@ -8,6 +8,7 @@
 export interface UiContract {
   action: Action;
   ask_emergency: QuestionPayload;
+  ask_place: AskPlaceArgs;
   show_emergency: ShowEmergencyArgs;
   show_followups: ShowFollowupsArgs;
   show_resources: ShowResourcesArgs;
@@ -15,15 +16,19 @@ export interface UiContract {
   tap: Tap;
 }
 /**
- * A tap on a card. Applied by a reducer node: no LLM call, no V2 call.
+ * A tap on a card.
+ *
+ * `add`, `dismiss` and `remove` are applied by code: no LLM call, no V2 call.
+ * `next_need` closes the active need and starts the next one; `skip_place` searches the
+ * active need without a place. Both start the agent, with no ack and no triage.
  *
  * This interface was referenced by `UiContract`'s JSON-Schema
  * via the `definition` "Action".
  */
 export interface Action {
   need_code?: string | null;
-  resource_id: string;
-  type: 'add' | 'dismiss' | 'remove';
+  resource_id?: string;
+  type: 'add' | 'dismiss' | 'remove' | 'next_need' | 'skip_place';
 }
 /**
  * V2's emergency question (the `ask_emergency` card). Stem, options and hotlines are V2's own.
@@ -62,6 +67,19 @@ export interface QuestionOption {
   parameter: 'needs' | 'passed_needs' | 'urgency';
   results_count?: number | null;
   value: string;
+}
+/**
+ * The place question for one need. Written by code, never by the model.
+ *
+ * This interface was referenced by `UiContract`'s JSON-Schema
+ * via the `definition` "AskPlaceArgs".
+ */
+export interface AskPlaceArgs {
+  kind?: 'visit' | 'comes_to_you';
+  need_code: string;
+  need_label: string;
+  note: string;
+  stem: string;
 }
 /**
  * The hotlines, exactly as V2 sent them. `popup` blocks the chat until closed.
@@ -168,10 +186,12 @@ export interface CarePlan {
   characteristics?: CodeNote[];
   danger?: boolean;
   dismissed?: string[];
+  focus?: string | null;
   locale?: string;
   needs?: PlanNeed[];
   passed_needs?: string[];
   place?: Place | null;
+  place_declined?: boolean;
   stance_direction?: CodeNote | null;
   stance_relationship?: CodeNote | null;
   tenant_id?: string;
@@ -210,9 +230,11 @@ export interface PlanNeed {
   code: string;
   intent?: IntentEcho | null;
   label: string;
+  needs_place?: boolean;
   origin?: 'model' | 'answer' | 'v2_inferred';
   query?: string | null;
   resources?: Resource[];
+  status?: 'waiting' | 'active' | 'done';
   turn?: number;
   urgency?: 'U-0' | 'U-1' | 'U-2' | 'U-3' | 'U-4' | 'U-X';
   urgency_intent?: IntentEcho | null;
@@ -236,7 +258,11 @@ export interface IntentEcho {
  * via the `definition` "Place".
  */
 export interface Place {
+  attribution?: string | null;
   coords?: [number, number] | null;
+  geometry?: {
+    [k: string]: unknown;
+  } | null;
   label?: string | null;
   region?: string[];
 }
@@ -263,7 +289,7 @@ export interface Tap {
  */
 export interface V2Call {
   needs?: string[];
-  purpose: 'search' | 'emergency_check';
+  purpose: 'search' | 'emergency_check' | 'place_lookup' | 'place_outline';
   query?: string | null;
   status?: number;
   total?: number | null;

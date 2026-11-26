@@ -12,7 +12,7 @@ import json
 import os
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 import httpx
 
@@ -32,6 +32,17 @@ def fixtures_dir() -> Path:
 def load_fixtures(directory: Path | None = None) -> dict[str, dict[str, Any]]:
     root = (directory or fixtures_dir()) / "v2"
     return {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted(root.glob("*.json"))}
+
+
+def load_region_fixtures(directory: Path | None = None) -> list[dict[str, Any]]:
+    """The Regions API answers (fixtures/regions): matched on path and parameters."""
+    root = (directory or fixtures_dir()) / "regions"
+    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(root.glob("*.json"))]
+
+
+def find_region(fixtures: list[dict[str, Any]], url: str) -> dict[str, Any] | None:
+    path, wanted = unquote(urlsplit(url).path), params_of(url)
+    return next((f for f in fixtures if path.endswith(f["path"]) and f["request"] == wanted), None)
 
 
 def params_of(url: str) -> dict[str, str]:
@@ -65,9 +76,20 @@ def replay(
 ) -> Callable[[httpx.Request], httpx.Response]:
     """A request handler. `strict`: an unknown call raises, so a test names the missing fixture."""
     loaded = fixtures if fixtures is not None else load_fixtures()
+    regions = load_region_fixtures()
 
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
+        if "/regions" in urlsplit(url).path:
+            found = find_region(regions, url)
+            if found is None:
+                if strict:
+                    raise AssertionError(f"no fixture for Regions call: {unquote(urlsplit(url).path)} {params_of(url)}")
+                # Offline, an unknown place finds nothing, as a typo would live.
+                if urlsplit(url).path.endswith("/regions"):
+                    return httpx.Response(200, json={"items": []})
+                return httpx.Response(404, json={"message": "No such Region"})
+            return httpx.Response(found["status"], json=found["body"])
         fixture = find(loaded, url)
         if fixture is None:
             if strict:

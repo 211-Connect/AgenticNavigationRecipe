@@ -1,7 +1,7 @@
 {
   "id": "veteran",
   "title": "The veteran",
-  "proves": "Several needs in one V2 call; services that cover every need rank first.",
+  "proves": "One need at a time: rent first, then jobs. Jobs are met at a place, so code asks where; \"King County\" becomes a Region and its outline on the map.",
   "turns": [
     {
       "user": "I'm a veteran. I've been out of work for months and I can't keep up with rent.",
@@ -37,11 +37,10 @@
             "name": "search_v2",
             "args": {
               "needs": [
-                "N-HOU-02",
-                "N-WRK-01"
+                "N-HOU-02"
               ],
               "urgency": "U-3",
-              "query": "rent assistance job search help"
+              "query": "rent assistance"
             }
           }
         ],
@@ -49,7 +48,51 @@
           {
             "name": "present_plan",
             "args": {
-              "message": "Thank you for your service, and I am sorry it has been this hard. Here are services for veterans that help with rent and with finding work; the first ones cover both."
+              "message": "Thank you for your service, and I am sorry it has been this hard. Here is help with rent first. When you are ready, tap Next need and we will look at work."
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "next": "N-WRK-01",
+      "steps": []
+    },
+    {
+      "user": "King County",
+      "focus": "N-WRK-01",
+      "steps": [
+        [
+          {
+            "name": "find_place",
+            "args": {
+              "words": "King County"
+            }
+          }
+        ],
+        [
+          {
+            "name": "set_place",
+            "args": {
+              "id": "county:53033"
+            }
+          },
+          {
+            "name": "search_v2",
+            "args": {
+              "needs": [
+                "N-WRK-01"
+              ],
+              "urgency": "U-3",
+              "query": "job search help"
+            }
+          }
+        ],
+        [
+          {
+            "name": "present_plan",
+            "args": {
+              "message": "Here are places in King County that help veterans find work."
             }
           }
         ]

@@ -9,7 +9,7 @@ import pytest
 from care_plan_api.graph import FALLBACK_MESSAGE, SEARCH_LIMIT, STEP_LIMIT
 from care_plan_api.models import CANNED_ACK
 
-from .support import SCENARIOS, Session, call, script, user_text
+from .support import NO_PLACE, SCENARIOS, Session, call, script, user_text
 
 pytestmark = pytest.mark.usefixtures("v2_mock")
 
@@ -23,10 +23,14 @@ def params(url: str) -> dict[str, str]:
 
 
 async def play(name: str) -> Session:
-    """A whole scenario: its words, then its taps."""
+    """A whole scenario: its words, its taps and its buttons, in order."""
     s = Session()
     for turn in SCENARIOS[name]["turns"]:
-        if "taps" not in turn:
+        if "next" in turn:
+            await s.next_need()
+        elif "skip_place" in turn:
+            await s.skip_place()
+        elif "taps" not in turn:
             await s.say(turn["user"])
         elif all(v.startswith("U-") for v in turn["taps"]):
             await s.tap_emergency(turn["taps"][0])
@@ -35,43 +39,140 @@ async def play(name: str) -> Session:
     return s
 
 
-async def test_needs_that_share_an_urgency_go_in_one_call():
+async def test_one_need_at_a_time_the_first_search_is_for_the_active_need():
     s = Session()
     await s.say(user_text("veteran"))
     (search,) = s.calls("search")
     assert params(search["url"]) == {
-        "query": "rent assistance job search help veterans",
-        "needs": "N-HOU-02,N-WRK-01",
+        "query": "rent assistance veterans",
+        "needs": "N-HOU-02",
         "urgency": "U-3",
         "clarify": "never",
         "limit": "10",
         "tenant_id": s.v2.tenant_id,
         "locale": "en",
     }
-    assert [n.code for n in s.plan.needs] == ["N-HOU-02", "N-WRK-01"]
-    # V2's echo is kept beside each value.
-    assert all(n.intent.source == "caller" and n.intent.state == "use" for n in s.plan.needs)
+    # Every need is recorded; one is active, the rest wait in order.
+    assert [(n.code, n.status) for n in s.plan.needs] == [("N-HOU-02", "active"), ("N-WRK-01", "waiting")]
+    assert s.plan.focus == "N-HOU-02"
+    assert [n.needs_place for n in s.plan.needs] == [False, True]
+    # V2's echo is kept beside the value it searched.
+    assert s.plan.needs[0].intent.source == "caller" and s.plan.needs[0].intent.state == "use"
     assert s.plan.needs[0].urgency_intent.source == "caller"
+    # Only the active need's cards are drawn.
+    assert [c["args"]["need_code"] for c in s.tool_calls("show_resources")] == ["N-HOU-02"]
 
 
-async def test_a_resource_that_covers_several_needs_is_filed_under_each():
+async def test_next_need_asks_where_before_a_need_met_at_a_place_and_the_place_is_a_region():
     s = Session()
     await s.say(user_text("veteran"))
-    home, job = s.plan.needs
-    both = "Veterans Housing and Employment Program"
-    assert home.candidates[0].name == both and job.candidates[0].name == both
-    assert home.candidates[0].matched_needs == ["N-HOU-02", "N-WRK-01"]
-    assert "WorkSource Career Center" not in [c.name for c in home.candidates]
-    assert "WorkSource Career Center" in [c.name for c in job.candidates]
+    steps, acks, calls = s.model.steps, s.model.acks, len(s.calls())
+    await s.next_need()
+    # Code asks, with no model call and no V2 call.
+    (asked,) = s.tool_calls("ask_place")
+    assert asked["args"]["need_code"] == "N-WRK-01" and asked["args"]["kind"] == "visit"
+    assert "county, ZIP code or city" in asked["args"]["note"]
+    assert (s.model.steps, s.model.acks, len(s.calls())) == (steps, acks, calls)
+    assert [(n.code, n.status) for n in s.plan.needs] == [("N-HOU-02", "done"), ("N-WRK-01", "active")]
+
+    await s.say("King County")
+    lookup, outline = s.calls("place_lookup"), s.calls("place_outline")
+    assert params(lookup[0]["url"]) == {"q": "King County", "limit": "5"}
+    assert outline[0]["url"].endswith("/v1/internal/regions/county:53033")
+    place = s.plan.place
+    assert (place.label, place.region) == ("King County, WA", ["county:53033"])
+    assert place.geometry["type"] == "Polygon" and place.attribution.startswith("County data")
+    # The search waits for the place, then sends its id.
+    search = params(s.calls("search")[-1]["url"])
+    assert (search["needs"], search["region"]) == ("N-WRK-01", "county:53033")
+    assert [c["args"]["need_code"] for c in s.tool_calls("show_resources")] == ["N-HOU-02", "N-WRK-01"]
+    # The place question is asked once a need.
+    assert len(s.tool_calls("ask_place")) == 1
+
+
+async def test_the_last_next_need_wraps_up_with_no_model_call():
+    s = await play("veteran")
+    steps = s.model.steps
+    await s.next_need()
+    assert s.plan.focus is None and {n.status for n in s.plan.needs} == {"done"}
+    assert s.replies()[-1].startswith("That is every need you told me about")
+    assert s.model.steps == steps
+
+
+async def test_a_zip_code_is_set_at_once_and_needs_no_lookup():
+    s = Session()
+    await s.say(user_text("hospital"))
+    assert s.calls("search") == []
+    (asked,) = s.tool_calls("ask_place")
+    assert (asked["args"]["need_code"], asked["args"]["kind"]) == ("N-DLC-01", "comes_to_you")
+    await s.say("98101")
+    assert s.calls("place_lookup") == []
+    assert s.plan.place.region == ["zip:98101"] and s.plan.place.geometry
+    # A Region's centroid is not where the person is: no point to measure from.
+    assert s.plan.place.coords is None
+    assert params(s.calls("search")[-1]["url"])["region"] == "zip:98101"
+
+
+async def test_search_without_a_place_never_asks_again():
+    s = Session()
+    await s.say(user_text("wic"))
+    assert len(s.tool_calls("ask_place")) == 1 and s.calls("search") == []
+    await s.skip_place()
+    assert s.plan.place_declined is True and s.plan.place is None
+    search = params(s.calls("search")[-1]["url"])
+    assert search["needs"] == "N-FOD-02" and "region" not in search
+    assert len(s.tool_calls("ask_place")) == 1  # the first one only
+
+
+async def test_a_new_need_said_later_becomes_the_active_one():
+    s = Session()
+    await s.say(user_text("veteran"))
+    await s.say(user_text("wic"))
+    assert s.plan.focus == "N-FOD-02"
+    assert {n.code: n.status for n in s.plan.needs} == {
+        "N-HOU-02": "waiting", "N-WRK-01": "waiting", "N-FOD-02": "active",
+    }
+    # It is met at a place, so code asks where first.
+    assert s.tool_calls("ask_place")[0]["args"]["need_code"] == "N-FOD-02"
+
+
+async def test_a_search_for_a_waiting_need_from_the_same_message_is_not_run():
+    text = user_text("veteran")
+    model = script(
+        text,
+        [call("update_case", needs=[{"code": "N-HOU-02", "urgency": "U-3"}, {"code": "N-WRK-01", "urgency": "U-3"}]),
+         call("search_v2", needs=["N-WRK-01"], urgency="U-3", query="job search help")],
+        [call("present_plan", message="Ok.", service_ids=[])],
+    )
+    s = Session(model=model)
+    await s.say(text)
+    assert s.calls("search") == [] and s.plan.focus == "N-HOU-02"
+    result = next(m.content for m in (await s.state())["scratch"] if m.type == "tool" and "not run" in m.content)
+    assert "one need at a time" in result
+
+
+async def test_a_more_urgent_need_takes_the_focus():
+    from care_plan_api.plan_ops import refocus
+    from sune import CarePlan, PlanNeed
+
+    plan = CarePlan(needs=[PlanNeed(code="N-WRK-01", label="Jobs", urgency="U-3")])
+    refocus(plan)
+    plan.needs.append(PlanNeed(code="N-HOU-01", label="Tonight", urgency="U-1"))
+    refocus(plan)
+    assert plan.focus == "N-HOU-01" and plan.needs[0].status == "waiting"
+    # Less urgent, later: it waits.
+    plan.needs.append(PlanNeed(code="N-FOD-01", label="Food", urgency="U-3"))
+    refocus(plan)
+    assert plan.focus == "N-HOU-01"
 
 
 async def test_cards_are_ui_tool_calls_and_the_message_stays_short():
     s = Session()
     await s.say(user_text("veteran"))
     cards = s.tool_calls("show_resources")
-    assert [c["args"]["need_code"] for c in cards] == ["N-HOU-02", "N-WRK-01"]
+    assert [c["args"]["need_code"] for c in cards] == ["N-HOU-02"]
     first = cards[0]["args"]
-    assert first["query"] == "rent assistance job search help veterans"
+    assert first["query"] == "rent assistance veterans"
     assert first["v2_url"].startswith("https://v2.test/norse-api/v2/search?")
     assert "test-key" not in first["v2_url"]
     resource = first["resources"][0]
@@ -83,26 +184,26 @@ async def test_cards_are_ui_tool_calls_and_the_message_stays_short():
     assert s.model.steps == 2  # update_case + search_v2, then present_plan
 
 
-async def test_one_call_per_urgency_level():
-    s = Session()
-    await s.say(user_text("hospital"))
+async def test_urgency_per_need_sets_the_order_one_need_at_a_time():
+    s = await play("hospital")
     searches = [params(c["url"]) for c in s.calls("search")]
     assert [(c["needs"], c["urgency"]) for c in searches] == [
-        ("N-DLC-01,N-FOD-04", "U-1"),
+        ("N-DLC-01", "U-1"),
+        ("N-FOD-04", "U-1"),
         ("N-DLC-04", "U-3"),
     ]
     assert {n.code: n.urgency for n in s.plan.needs} == {
         "N-DLC-01": "U-1", "N-FOD-04": "U-1", "N-DLC-04": "U-3",
     }
     assert s.plan.stance_relationship.code == "S-REL-CHILD"
-    assert all(key in ("query", "needs", "urgency", "clarify", "limit", "tenant_id", "locale")
+    assert all(key in ("query", "needs", "urgency", "clarify", "region", "limit", "tenant_id", "locale")
                for c in searches for key in c)
 
 
 async def test_every_call_sends_clarify_never_and_never_a_taxonomy():
     for name in SCENARIOS:
         s = await play(name)
-        for c in s.calls():
+        for c in s.calls("search") + s.calls("emergency_check"):
             p = params(c["url"])
             assert p.get("clarify") == "never", (name, p)
             assert "taxonomy" not in p and "N-X" not in p.get("needs", "")
@@ -200,13 +301,15 @@ async def test_when_the_model_is_not_confident_it_asks_in_its_own_words():
     assert drawn["args"]["ui"].startswith("root = FollowUps([q1], w)") and "OwnWords()" in drawn["args"]["ui"]
 
     await s.tap_followup("food")
-    (search,) = s.calls("search")
-    assert params(search["url"])["needs"] == "N-FOD-01"
-    assert [c["args"]["need_code"] for c in s.tool_calls("show_resources")] == ["N-FOD-01"]
     # The agent was told the answer, and the tap ran no triage.
     notes = next(m.content for m in s.model.seen[-1].messages if str(m.content).startswith("[Notes"))
     assert "What do you need help with most? -> Money for food" in notes
     assert len(s.calls("emergency_check")) == 1
+    # Food is met at a place: code asks where before it searches.
+    assert s.calls("search") == [] and s.tool_calls("ask_place")[0]["args"]["need_code"] == "N-FOD-01"
+    await s.say("99201")
+    assert params(s.calls("search")[-1]["url"])["needs"] == "N-FOD-01"
+    assert [c["args"]["need_code"] for c in s.tool_calls("show_resources")] == ["N-FOD-01"]
 
 
 async def test_typed_words_are_a_new_message_and_are_checked_again():
@@ -221,7 +324,7 @@ async def test_typed_words_are_a_new_message_and_are_checked_again():
 async def test_add_dismiss_and_remove_cost_no_model_call_and_no_v2_call():
     s = Session()
     await s.say(user_text("veteran"))
-    home, job = s.plan.needs
+    home = s.plan.need("N-HOU-02")
     shared, other = home.candidates[0].id, home.candidates[2].id
     v2_calls, steps, acks = len(s.calls()), s.model.steps, s.model.acks
 
@@ -229,32 +332,30 @@ async def test_add_dismiss_and_remove_cost_no_model_call_and_no_v2_call():
     assert [r.id for r in s.plan.need("N-HOU-02").resources] == [shared]
     assert s.plan.need("N-WRK-01").resources == []
 
-    await s.act(type="add", resource_id=shared)  # no need named: under every need it covers
-    assert [r.id for r in s.plan.need("N-WRK-01").resources] == [shared]
-
     await s.act(type="dismiss", resource_id=other)
     assert other in s.plan.dismissed
     assert other not in [c.id for n in s.plan.needs for c in n.candidates]
 
-    await s.act(type="remove", resource_id=shared, need_code="N-WRK-01")
-    assert s.plan.need("N-WRK-01").resources == []
+    await s.act(type="remove", resource_id=shared, need_code="N-HOU-02")
+    assert s.plan.need("N-HOU-02").resources == []
 
     assert (len(s.calls()), s.model.steps, s.model.acks) == (v2_calls, steps, acks)
     assert s.result["actions"] == []
+    # A card tap never moves the focus.
+    assert s.plan.focus == "N-HOU-02"
 
 
 async def test_held_card_taps_and_answers_go_in_one_run():
     s = Session()
-    await s.say(user_text("vague"))
-    await s.tap_followup("food")
-    first = s.plan.need("N-FOD-01").candidates[0].id
-    # During that run the person added a card and answered again: one input, both applied.
-    s.model._turns["taps:food"]["steps"][1][0]["args"]["service_ids"] = []
+    await s.say(user_text("dialysis"))
+    first = s.plan.need("N-HOU-05").candidates[0].id
+    question = (await s.state())["triage_question"]["id"]
+    # During the run the person added a card and answered the safety question: one input.
     await s.tap(
-        {"kind": "followup", "question_id": "fq-1", "picked": ["food"]},
-        actions=[{"type": "add", "resource_id": first, "need_code": "N-FOD-01"}],
+        {"kind": "emergency", "question_id": question, "picked": ["U-1"]},
+        actions=[{"type": "add", "resource_id": first, "need_code": "N-HOU-05"}],
     )
-    assert [r.id for r in s.plan.need("N-FOD-01").resources] == [first]
+    assert [r.id for r in s.plan.need("N-HOU-05").resources] == [first]
     assert s.result["taps"] == [] and s.result["actions"] == []
 
 
@@ -274,7 +375,7 @@ async def test_a_service_id_that_no_search_returned_is_never_shown():
     model = script(WIC, [WIC_CASE, WIC_SEARCH],
                    [call("present_plan", message="Here.", service_ids=["made-up-1", "fixture-wic-2"])])
     s = Session(model=model)
-    await s.say(WIC)
+    await s.say(WIC, care_plan=NO_PLACE)
     shown = [r["id"] for c in s.tool_calls("show_resources") for r in c["args"]["resources"]]
     known = [c.id for c in s.plan.need("N-FOD-02").candidates]
     assert "made-up-1" not in shown and set(shown) <= set(known)
@@ -292,7 +393,7 @@ async def test_follow_ups_outside_the_library_or_the_rules_are_dropped():
     ]
     model = script(WIC, [call("ask_followups", program=p) for p in bad], [call("present_plan", message="Ok.")])
     s = Session(model=model)
-    await s.say(WIC)
+    await s.say(WIC, care_plan=NO_PLACE)
     assert s.tool_calls("show_followups") == []
     results = [m.content for m in (await s.state())["scratch"] if m.type == "tool"]
     assert len(results) == len(bad) + 1 and all(r.startswith("dropped") for r in results[: len(bad)])
@@ -307,7 +408,7 @@ async def test_at_most_three_follow_up_questions_per_turn():
     model = script(WIC, [call("ask_followups", program=three)], [call("ask_followups", program=three)],
                    [call("present_plan", message="Ok.", service_ids=[])])
     s = Session(model=model)
-    await s.say(WIC)
+    await s.say(WIC, care_plan=NO_PLACE)
     (drawn,) = s.tool_calls("show_followups")
     assert len(drawn["args"]["questions"]) == 3
 
@@ -315,7 +416,7 @@ async def test_at_most_three_follow_up_questions_per_turn():
 async def test_at_most_four_searches_and_six_steps_then_code_presents():
     model = script(WIC, *[[WIC_CASE, WIC_SEARCH, WIC_SEARCH]] * 10)  # never presents
     s = Session(model=model)
-    await s.say(WIC)
+    await s.say(WIC, care_plan=NO_PLACE)
     assert len(s.calls("search")) == SEARCH_LIMIT
     assert s.model.steps == STEP_LIMIT
     # The limit reached, code presents what it has, with its own words.
@@ -326,7 +427,7 @@ async def test_at_most_four_searches_and_six_steps_then_code_presents():
 async def test_a_message_with_a_phone_number_is_replaced():
     model = script(WIC, [WIC_CASE, WIC_SEARCH], [call("present_plan", message="Call 555-0100 now.")])
     s = Session(model=model)
-    await s.say(WIC)
+    await s.say(WIC, care_plan=NO_PLACE)
     assert s.replies()[-1] == FALLBACK_MESSAGE
 
 
@@ -341,8 +442,9 @@ async def test_no_case_note_text_reaches_any_search_query():
             assert len(query.split()) <= 8, (name, query)
             for note in notes:
                 assert note not in query, (name, note, query)
-        # The one call that carries the person's words is triage.
-        assert [params(c["url"])["query"] for c in s.calls("emergency_check")] == [text]
+        # The one call that carries the person's words is triage, once per typed message.
+        typed = [t["user"] for t in scenario["turns"] if "user" in t]
+        assert [params(c["url"])["query"] for c in s.calls("emergency_check")] == typed
 
 
 async def test_a_model_that_writes_a_case_note_into_the_query_is_overruled(v2_mock, fixtures):
@@ -363,7 +465,7 @@ async def test_a_model_that_writes_a_case_note_into_the_query_is_overruled(v2_mo
     v2_mock.routes.clear()
     v2_mock.route(host="v2.test").mock(side_effect=replay(fixtures, strict=True))
     s = Session(model=model)
-    await s.say(WIC)
+    await s.say(WIC, care_plan=NO_PLACE)
     (search,) = s.calls("search")
     assert params(search["url"])["query"] == "Food Stamps and WIC"
     assert "cannery" not in search["url"]

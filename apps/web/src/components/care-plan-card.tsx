@@ -37,6 +37,15 @@ function CodeChip({ note }: { note: CodeNote }) {
   );
 }
 
+const PURPOSE: Record<string, string> = {
+  emergency_check: "Emergency check (the person's own words)",
+  search: 'Search',
+  place_lookup: 'Place lookup (Regions)',
+  place_outline: 'Area outline (Regions)',
+};
+
+const STATUS: Record<string, string> = { active: 'Now', waiting: 'Up next', done: 'Done' };
+
 function V2Calls({ calls }: { calls: V2Call[] }) {
   if (calls.length === 0) return null;
   return (
@@ -54,7 +63,7 @@ function V2Calls({ calls }: { calls: V2Call[] }) {
             <span className="flex flex-wrap items-center gap-1.5 text-xs">
               <Badge className={call.status === 200 ? '' : 'border-red-700 text-red-700'}>{call.status}</Badge>
               <span className="font-medium">
-                {call.purpose === 'emergency_check' ? 'Emergency check (the person\'s own words)' : 'Search'}
+                {PURPOSE[call.purpose ?? 'search'] ?? 'Search'}
               </span>
               {call.total != null && <span className="text-muted-foreground">{call.total} found</span>}
               {call.weak_match && <span className="text-muted-foreground">weak match</span>}
@@ -98,6 +107,14 @@ export function CarePlanCard() {
         </Button>
       </div>
 
+      {(plan?.place?.label || plan?.place_declined) && (
+        <p className="text-sm" data-testid="plan-place">
+          <span className="font-semibold">Area: </span>
+          {plan?.place?.label ?? 'not given (searching without a place)'}
+          {plan?.place?.region?.length ? <span className="text-xs text-muted-foreground"> · {plan.place.region.join(', ')}</span> : null}
+        </p>
+      )}
+
       {own.length === 0 && (
         <p className="rounded-lg border border-dashed border-border p-3 text-sm text-muted-foreground">
           Describe a situation in the chat. The needs the agent hears appear here, with the services you add.
@@ -111,6 +128,11 @@ export function CarePlanCard() {
               <h3 className="text-sm font-semibold">{need.label}</h3>
               <Badge className={urgencyTone(need.urgency)}>{URGENCY_LABELS[need.urgency ?? 'U-X']}</Badge>
               <Echo echo={need.intent} what="need" />
+              {need.status && (
+                <Badge className={need.status === 'active' ? 'border-brand text-brand' : 'font-normal text-muted-foreground'} data-testid="need-status">
+                  {STATUS[need.status]}
+                </Badge>
+              )}
             </div>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {need.code}

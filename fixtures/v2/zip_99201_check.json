@@ -1,0 +1,41 @@
+{
+  "_meta": {
+    "recorded": "synthetic",
+    "note": "Hand-built from an earlier synthetic answer for the one-need-at-a-time flow (2026-11-26)."
+  },
+  "request": {
+    "query": "99201",
+    "clarify": "never",
+    "limit": "1"
+  },
+  "status": 200,
+  "body": {
+    "search": {
+      "hits": {
+        "total": {
+          "value": 0,
+          "relation": "eq"
+        },
+        "max_score": null,
+        "hits": []
+      }
+    },
+    "facets": [],
+    "weak_match": true,
+    "intent": {
+      "query": null,
+      "needs": [],
+      "urgency": {
+        "value": "U-X",
+        "source": "default",
+        "state": "drop"
+      }
+    },
+    "clarification": {
+      "rules_version": "synthetic",
+      "questions": []
+    },
+    "model_version": null,
+    "rules_version": "synthetic"
+  }
+}

@@ -29,6 +29,24 @@
   --radius-lg: var(--radius);
 }
 
+/* The map popup is our own card (Norse src/app/(app)/shared/styles/map.css). */
+.maplibregl-popup-content {
+  padding: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.maplibregl-popup-tip {
+  display: none;
+}
+.maplibregl-popup {
+  z-index: 2;
+}
+.maplibregl-ctrl-attrib-button:focus-visible,
+.maplibregl-ctrl-attrib summary:focus-visible {
+  outline: 3px solid #0f172a;
+  outline-offset: 2px;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);

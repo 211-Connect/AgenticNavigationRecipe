@@ -25,6 +25,17 @@ from .contract import (
     total_of,
     visible_options,
 )
+from .regions import (
+    REGION_ID,
+    RegionDetail,
+    RegionSearch,
+    RegionSummary,
+    is_region_id,
+    region_url,
+    regions_url,
+    split_state,
+    zip_of,
+)
 from .request import (
     DEFAULT_LOCALE,
     V2_FORWARD,
@@ -41,4 +52,6 @@ __all__ = [
     "canonical_type", "emergency_question_of", "group_by_matched_needs", "hotlines_of",
     "is_legacy_question", "is_v2_body", "is_weak_match", "next_question_of",
     "no_match_question_of", "placement_of", "total_of", "visible_options", "without_nx",
+    "REGION_ID", "RegionDetail", "RegionSearch", "RegionSummary", "is_region_id", "region_url",
+    "regions_url", "split_state", "zip_of",
 ]

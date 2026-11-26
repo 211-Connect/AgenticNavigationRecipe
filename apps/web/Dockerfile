@@ -8,6 +8,9 @@ COPY packages/ui-types/package.json packages/ui-types/package.json
 RUN pnpm install --frozen-lockfile
 COPY apps/web apps/web
 COPY packages/ui-types packages/ui-types
+# The map's style is public and is written into the page at build time.
+ARG NEXT_PUBLIC_MAPLIBRE_STYLE_URL=""
+ENV NEXT_PUBLIC_MAPLIBRE_STYLE_URL=$NEXT_PUBLIC_MAPLIBRE_STYLE_URL
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm --filter web build
 

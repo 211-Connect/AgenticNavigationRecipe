@@ -1,14 +1,39 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 // One browser test per scripted scenario. No keys: scripted model, recorded V2 answers.
 
-test('the veteran: a carousel of options per need, then a care plan built from them', async ({ page }) => {
+/** The care plan and case notes are folded away: open the sheet, and get it. */
+async function openPlan(page: Page) {
+  await page.getByTestId('open-care-plan').click();
+  const sheet = page.getByTestId('care-plan-sheet');
+  await expect(sheet).toBeVisible();
+  return sheet.getByTestId('care-plan');
+}
+
+async function closePlan(page: Page) {
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('care-plan-sheet')).toHaveCount(0);
+}
+
+/** The place question: typed words go as a new message. */
+async function answerPlace(page: Page, words: string) {
+  const ask = page.getByTestId('ask-place').last();
+  await ask.getByPlaceholder('County, ZIP code or city').fill(words);
+  await ask.getByRole('button', { name: 'Search here' }).click();
+}
+
+test('the veteran: one need at a time, a carousel of options, then a plan built from them', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'The veteran' }).click();
 
+  // Rent first: the jobs need waits its turn.
   const groups = page.getByTestId('resource-group');
-  await expect(groups).toHaveCount(2);
-  await expect(groups.first().getByTestId('group-query')).toContainText('rent assistance job search help veterans');
+  await expect(groups).toHaveCount(1);
+  await expect(groups.first().getByTestId('group-query')).toContainText('rent assistance veterans');
+  const steps = page.getByTestId('need-steps');
+  await expect(steps.getByTestId('need-step-count')).toHaveText('Need 1 of 2');
+  await expect(steps.locator('[data-need="N-HOU-02"]')).toHaveAttribute('data-status', 'active');
+  await expect(steps.locator('[data-need="N-WRK-01"]')).toHaveAttribute('data-status', 'waiting');
 
   // Results are a carousel of options. The picked option's card shows below it.
   const home = groups.first();
@@ -16,7 +41,7 @@ test('the veteran: a carousel of options per need, then a care plan built from t
   await expect(options).toHaveCount(4);
   await expect(options.first()).toHaveAttribute('aria-checked', 'true');
   await expect(options.first()).toContainText('Option 1 of 4');
-  await expect(options.first()).toContainText('Covers all 2 of your needs');
+  await expect(options.first()).toContainText('Covers Keeping My Home');
   const card = home.getByTestId('resource-card');
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('Veterans Housing and Employment Program');
@@ -30,20 +55,25 @@ test('the veteran: a carousel of options per need, then a care plan built from t
     /^https:\/\/www\.google\.com\/maps\/dir\//,
   );
 
-  // The plan shows each need with its urgency and V2's echo.
-  const plan = page.getByTestId('care-plan');
+  // The options are pins on the map beside the chat.
+  const map = page.getByTestId('care-plan-map');
+  await expect(map).toHaveAttribute('data-step-sites', '4');
+
+  // The plan is folded away: each need with its urgency, V2's echo, and the case notes.
+  let plan = await openPlan(page);
   await expect(plan.getByTestId('plan-need')).toHaveCount(2);
   await expect(plan.getByTestId('plan-need').first()).toContainText('Ongoing');
+  await expect(plan.getByTestId('plan-need').first().getByTestId('need-status')).toHaveText('Now');
   await expect(plan.getByTestId('intent-echo').first()).toContainText('caller · use');
   await expect(plan.getByTestId('coming-soon')).toContainText('Military service: Veteran');
   await expect(plan.getByTestId('case-notes')).toContainText('Out of work for months');
+  await closePlan(page);
 
   // Add: the card and the option say so, and the plan lists it.
   await card.getByTestId('add-to-plan').click();
   await expect(card.getByTestId('add-to-plan')).toHaveText(/Added/);
   await expect(options.first()).toContainText('In your plan');
-  await expect(plan.getByTestId('plan-resource')).toHaveCount(1);
-  await expect(plan.getByTestId('plan-resource')).toContainText('Veterans Housing and Employment Program');
+  await expect(page.getByTestId('plan-count')).toHaveText('1');
 
   // Details opens a drawer with the source 211.
   await card.getByRole('button', { name: 'Details' }).click();
@@ -67,14 +97,52 @@ test('the veteran: a carousel of options per need, then a care plan built from t
   await expect(home.locator('[data-resource-id="fixture-004"]')).toHaveCount(0);
   await expect(card).toHaveCount(1);
 
-  // Remove takes it out of the plan again.
+  // Remove takes it out of the plan again. Every V2 call is listed, and no key is in it.
+  plan = await openPlan(page);
+  await expect(plan.getByTestId('plan-resource')).toContainText('Veterans Housing and Employment Program');
   await plan.getByRole('button', { name: /^Remove / }).click();
   await expect(plan.getByTestId('plan-resource')).toHaveCount(0);
-
-  // Every V2 call is listed with its URL, and no key is in it.
   await plan.getByText(/V2 calls/).click();
-  await expect(plan.getByTestId('v2-calls')).toContainText('needs=N-HOU-02%2CN-WRK-01');
+  await expect(plan.getByTestId('v2-calls')).toContainText('needs=N-HOU-02&');
   await expect(plan.getByTestId('v2-calls')).not.toContainText('x-api-key=');
+  await closePlan(page);
+});
+
+test('next need asks where first, and a county becomes an outline on the map', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'The veteran' }).click();
+  await expect(page.getByTestId('resource-group')).toHaveCount(1);
+
+  // Jobs are met at a place: code asks, with no model call.
+  await page.getByTestId('next-need').click();
+  const ask = page.getByTestId('ask-place');
+  await expect(ask).toContainText('Where should I look for finding a job?');
+  await expect(ask).toContainText('A county, ZIP code or city is enough');
+  await expect(page.getByTestId('need-steps').locator('[data-need="N-HOU-02"]')).toHaveAttribute('data-status', 'done');
+
+  await answerPlace(page, 'King County');
+  await expect(page.getByTestId('resource-group')).toHaveCount(2);
+  await expect(page.getByTestId('resource-group').last().getByTestId('group-query')).toContainText('job search help veterans');
+  await expect(ask).toContainText('Looking near King County, WA');
+  await expect(page.getByTestId('need-steps-place')).toHaveText('King County, WA');
+
+  // The map outlines the county and pins the job options.
+  const map = page.getByTestId('care-plan-map');
+  await expect(map).toHaveAttribute('data-area', 'King County, WA');
+  await expect(map).toHaveAttribute('data-step-sites', '3');
+  await expect(page.getByTestId('map-legend-area')).toContainText('Your area: King County, WA');
+
+  const plan = await openPlan(page);
+  await expect(plan.getByTestId('plan-place')).toContainText('King County, WA');
+  await plan.getByText(/V2 calls/).click();
+  await expect(plan.getByTestId('v2-calls')).toContainText('Place lookup (Regions)');
+  await expect(plan.getByTestId('v2-calls')).toContainText('region=county%3A53033');
+  await closePlan(page);
+
+  // The last need done: Finish wraps up.
+  await page.getByTestId('next-need').click();
+  await expect(page.getByText(/That is every need you told me about/)).toBeVisible();
+  await expect(page.getByTestId('need-step-count')).toContainText('All 2 needs done');
 });
 
 test('the ack shows first, before any card, and the reply does not repeat it', async ({ page }) => {
@@ -84,19 +152,34 @@ test('the ack shows first, before any card, and the reply does not repeat it', a
   await expect(ack).toBeVisible();
   // The model is still reading: no card yet.
   await expect(page.getByTestId('resource-group')).toHaveCount(0);
-  await expect(page.getByTestId('resource-group')).toHaveCount(2);
+  await expect(page.getByTestId('resource-group')).toHaveCount(1);
   await expect(page.getByText(/Thank you for your service/)).toBeVisible();
   await expect(ack).toHaveCount(1);
 });
 
-test('two urgency levels make two groups of calls', async ({ page }) => {
+test('urgency sets the order, one need at a time, after a ZIP code', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Home from hospital' }).click();
-  await expect(page.getByTestId('resource-group')).toHaveCount(3);
-  const plan = page.getByTestId('care-plan');
+  // In-home care comes to her: code asks where before any search.
+  await expect(page.getByTestId('ask-place')).toContainText('Where do you live?');
+  await expect(page.getByTestId('resource-group')).toHaveCount(0);
+
+  await answerPlace(page, '98101');
+  const groups = page.getByTestId('resource-group');
+  await expect(groups).toHaveCount(1);
+  await expect(page.getByTestId('care-plan-map')).toHaveAttribute('data-area', '98101 — Seattle, WA');
+  await page.getByTestId('next-need').click();
+  await expect(groups).toHaveCount(2);
+  await expect(groups.last().getByTestId('group-query')).toContainText('meal delivery seniors');
+  await page.getByTestId('next-need').click();
+  await expect(groups).toHaveCount(3);
+  await expect(groups.last().getByTestId('group-query')).toContainText('walker');
+
+  const plan = await openPlan(page);
   await expect(plan.getByTestId('plan-need')).toHaveCount(3);
   await expect(plan.locator('[data-need="N-DLC-01"]')).toContainText('Today');
   await expect(plan.locator('[data-need="N-DLC-04"]')).toContainText('Ongoing');
+  await expect(plan.locator('[data-need="N-DLC-01"]').getByTestId('need-status')).toHaveText('Done');
 });
 
 test('the emergency question opens as a popup with tap-to-call hotlines', async ({ page }) => {
@@ -116,14 +199,16 @@ test('the emergency question opens as a popup with tap-to-call hotlines', async 
   // The numbers stay on screen while the tap waits.
   await expect(page.getByTestId('emergency').first()).toContainText('Call 988');
 
-  // Then V2's hotline card, and the results searched with U-0.
+  // Then V2's hotline card, and the results searched with U-0. Safety never waits for a place.
   const danger = page.getByTestId('emergency-popup');
   await expect(danger).toContainText('If you are in danger, call now.');
   await danger.getByRole('button', { name: 'Continue to results' }).click();
   await expect(page.getByTestId('emergency').first()).toContainText('Call 988');
   await expect(page.getByTestId('resource-group')).toHaveCount(2);
-  await page.getByTestId('care-plan').getByText(/V2 calls/).click();
-  await expect(page.getByTestId('v2-calls')).toContainText('urgency=U-0');
+  await expect(page.getByTestId('ask-place')).toHaveCount(0);
+  const plan = await openPlan(page);
+  await plan.getByText(/V2 calls/).click();
+  await expect(plan.getByTestId('v2-calls')).toContainText('urgency=U-0');
 });
 
 test('a soft emergency question is a card, not a popup', async ({ page }) => {
@@ -147,12 +232,16 @@ test('when the model is not sure, it asks in its own words, and a tap made mid-r
   await followups.getByRole('button', { name: 'Money for food' }).click();
   await expect(followups.getByRole('button', { name: 'Money for food' })).toHaveAttribute('aria-pressed', 'true');
   await expect(followups.getByTestId('followups-status')).toContainText('when I finish');
-  // Then it goes as the next run's input: the plan is refined with no new words.
+  // Then it goes as the next run's input. Food is met at a place: code asks where.
   await expect(followups.getByTestId('followups-status')).toContainText('sent');
+  await expect(page.getByTestId('ask-place')).toBeVisible();
+  await answerPlace(page, '99201');
   await expect(page.getByTestId('resource-group')).toHaveCount(1);
-  await expect(page.getByTestId('care-plan').locator('[data-need="N-FOD-01"]')).toBeVisible();
-  await page.getByTestId('care-plan').getByText(/V2 calls/).click();
-  await expect(page.getByTestId('v2-calls').getByText(/Emergency check/)).toHaveCount(1);
+  const plan = await openPlan(page);
+  await expect(plan.locator('[data-need="N-FOD-01"]')).toBeVisible();
+  await plan.getByText(/V2 calls/).click();
+  // The typed place is a message too, so triage read it.
+  await expect(plan.getByTestId('v2-calls').getByText(/Emergency check/)).toHaveCount(2);
 });
 
 test('own words in a follow-up are a new message', async ({ page }) => {
@@ -162,9 +251,13 @@ test('own words in a follow-up are a new message', async ({ page }) => {
   await expect(followups).toBeVisible();
   await followups.getByLabel('In your own words').fill('Where is the WIC office?');
   await followups.getByRole('button', { name: 'Send', exact: true }).click();
+  // A WIC office is a place to go: searching without a place still works.
+  await page.getByTestId('skip-place').click();
   await expect(page.getByTestId('resource-card').first()).toContainText('WIC Clinic');
-  await page.getByTestId('care-plan').getByText(/V2 calls/).click();
-  await expect(page.getByTestId('v2-calls').getByText(/Emergency check/)).toHaveCount(2);
+  await expect(page.getByTestId('ask-place')).toContainText('Searching without a place');
+  const plan = await openPlan(page);
+  await plan.getByText(/V2 calls/).click();
+  await expect(plan.getByTestId('v2-calls').getByText(/Emergency check/)).toHaveCount(2);
 });
 
 test('a typed message works the same as a starter', async ({ page }) => {
@@ -172,6 +265,7 @@ test('a typed message works the same as a starter', async ({ page }) => {
   const input = page.getByRole('textbox').first();
   await input.fill('Where is the WIC office?');
   await input.press('Enter');
+  await answerPlace(page, '98101');
   await expect(page.getByTestId('resource-group')).toHaveCount(1);
   await expect(page.getByTestId('resource-card').first()).toContainText('WIC Clinic');
 });
@@ -181,20 +275,25 @@ test('new chat starts over: an empty screen and a fresh care plan on the server'
   const newChat = page.getByTestId('new-chat');
   await expect(newChat).toBeDisabled(); // nothing to clear yet
   await page.getByRole('button', { name: 'The veteran' }).click();
-  const plan = page.getByTestId('care-plan');
-  await expect(plan.getByTestId('plan-need')).toHaveCount(2);
+  await expect(page.getByTestId('resource-group')).toHaveCount(1);
   await page.getByTestId('add-to-plan').first().click();
-  await expect(plan.getByTestId('plan-resource')).toHaveCount(1);
+  await expect(page.getByTestId('plan-count')).toHaveText('1');
 
   await newChat.click();
   await expect(page.getByTestId('starters')).toBeVisible();
   await expect(page.getByTestId('resource-group')).toHaveCount(0);
+  await expect(page.getByTestId('need-steps')).toHaveCount(0);
+  await expect(page.getByTestId('care-plan-map')).toHaveAttribute('data-sites', '0');
+  let plan = await openPlan(page);
   await expect(plan.getByTestId('plan-need')).toHaveCount(0);
   await expect(plan.getByTestId('v2-calls')).toHaveCount(0);
+  await closePlan(page);
 
   // The next conversation does not inherit the old one's needs.
   await page.getByRole('button', { name: 'WIC office' }).click();
+  await page.getByTestId('skip-place').click();
   await expect(page.getByTestId('resource-group')).toHaveCount(1);
+  plan = await openPlan(page);
   await expect(plan.getByTestId('plan-need')).toHaveCount(1);
   await expect(plan.locator('[data-need="N-FOD-02"]')).toBeVisible();
   await expect(plan.getByTestId('plan-resource')).toHaveCount(0);
@@ -208,5 +307,5 @@ test('new chat while a question is open closes it', async ({ page }) => {
   await expect(page.getByTestId('followups')).toHaveCount(0);
   await expect(page.getByTestId('starters')).toBeVisible();
   await page.getByRole('button', { name: 'WIC office' }).click();
-  await expect(page.getByTestId('resource-group')).toHaveCount(1);
+  await expect(page.getByTestId('ask-place')).toBeVisible();
 });

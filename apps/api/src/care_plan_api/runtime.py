@@ -6,6 +6,7 @@ from typing import Any
 
 from v2_client import V2Client
 
+from .geocode import mapbox_geocoder
 from .graph import build_graph
 from .models import build_model
 from .offline import offline_http
@@ -34,4 +35,5 @@ def build_v2_client(settings: Settings) -> V2Client:
 
 def build_agent(settings: Settings | None = None, checkpointer: Any = None):
     settings = settings or get_settings()
-    return build_graph(build_model(settings), build_v2_client(settings), settings, checkpointer)
+    geocoder = mapbox_geocoder(settings.mapbox_api_key) if settings.mapbox_api_key and not settings.demo_offline else None
+    return build_graph(build_model(settings), build_v2_client(settings), settings, checkpointer, geocoder)

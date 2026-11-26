@@ -1,11 +1,20 @@
-"""The care plan agent: one LangGraph graph, one path.
+"""The care plan agent: one LangGraph graph that builds the plan one need at a time.
 
     START -> route
               |- card tap, emergency skip -------------------------------> END (no model)
-              |- held taps -------------------------> agent <-> tools --> END
+              |- next need, all done ------------------------> wrap_up --> END (no model)
+              |- next need, skip place, held taps -+-> ask_place ---------> END (no model)
+              |                                    '-> agent <-> tools --> END
               '- new message -> fan_out -> ack ----------------------------> END
                                         -> triage -------------------------> END
                                         -> agent <-> tools --> (finish) --> END
+
+One need at a time: the case holds every need, and one is active (`care_plan.focus`):
+the most urgent, then the first said. Searches and cards are for the active need only.
+"Next need" on the page closes it and starts the next one. A need met at or from a place
+near the person (sune.place_needs) is not searched until code knows where the person is:
+`ask_place` asks, and `find_place`/`set_place` turn the answer into a Region id and its
+outline (the Regions API), or a street address into a point.
 
 * route    applies card actions and the taps held on the page, then picks a branch.
 * fan_out  a new message starts three branches at once:
@@ -47,17 +56,25 @@ from sune import (
     CarePlanUpdate,
     CodeDetail,
     IntentEcho,
+    Place,
     PlanNeed,
     V2Call,
     build_query,
     is_need,
     label_of,
     need_label,
+    place_kind,
     sanitize,
     words_for,
 )
 from v2_client import (
     Question,
+    RegionSummary,
+    is_region_id,
+    region_url,
+    regions_url,
+    split_state,
+    zip_of,
     SearchParams,
     V2Client,
     V2Error,
@@ -69,13 +86,26 @@ from v2_client import (
     visible_options,
 )
 
-from .agent_tools import ASK, PRESENT, SEARCH, AskArgs, PresentArgs, SearchArgs
+from .agent_tools import (
+    ASK,
+    FIND_PLACE,
+    PRESENT,
+    SEARCH,
+    SET_PLACE,
+    AskArgs,
+    FindPlaceArgs,
+    PresentArgs,
+    SearchArgs,
+    SetPlaceArgs,
+)
 from .contract import (
     ASK_EMERGENCY,
+    ASK_PLACE,
     SHOW_EMERGENCY,
     SHOW_FOLLOWUPS,
     SHOW_RESOURCES,
     Action,
+    AskPlaceArgs,
     FollowUpChoice,
     FollowUpQuestion,
     Hotline,
@@ -87,9 +117,18 @@ from .contract import (
     Tap,
 )
 from .followups import PHONE_LIKE, FollowUpError, parse, write_program
+from .geocode import Geocoder, looks_like_address, parse_point_id
 from .models import AgentStep, PlanModel
 from .openui import resource_carousel
-from .plan_ops import apply_action, apply_update, file_results
+from .plan_ops import (
+    advance,
+    apply_action,
+    apply_update,
+    file_results,
+    place_gate,
+    refocus,
+    switch_focus,
+)
 from .prompts import AGENT_NOTES
 from .settings import Settings
 
@@ -102,6 +141,9 @@ STEP_LIMIT = 6
 MAX_MESSAGE_CHARS = 400
 FALLBACK_MESSAGE = "Here is what I found. Tap a card to add it to your plan."
 NOTHING_MESSAGE = "I have not found services yet. Tell me a little more about what you need."
+WRAP_UP_MESSAGE = ("That is every need you told me about. Your plan holds what you added. "
+                   "Tell me if there is anything else.")
+PLACE_OPTIONS = 5
 
 
 class AgentState(TypedDict, total=False):
@@ -133,6 +175,12 @@ class AgentState(TypedDict, total=False):
     #: Need codes that got results in this run.
     found: list[str]
     presented: bool
+    #: What started this run with no new words: `next` (next need) or `skip_place`.
+    trigger: str | None
+    #: Places find_place returned, by id, so set_place and a tapped choice can take one.
+    place_options: dict[str, dict[str, Any]]
+    #: Needs code already asked "Where should I look?" for.
+    place_asked: list[str]
 
 
 class SharedOutput(TypedDict, total=False):
@@ -183,6 +231,12 @@ def _question_payload(question: Question, url: str | None) -> QuestionPayload:
     )
 
 
+def _trigger_key(state: AgentState, plan: CarePlan) -> str | None:
+    """What started a run with no new words, for the scripted model: `next:N-WRK-01`."""
+    trigger = state.get("trigger")
+    return f"{trigger}:{plan.focus}" if trigger else None
+
+
 def _safe_message(text: str | None, fallback: str) -> str:
     """The model's sentences, as plain code allows them: short, and never a phone number."""
     text = " ".join((text or "").split())[:MAX_MESSAGE_CHARS]
@@ -191,8 +245,26 @@ def _safe_message(text: str | None, fallback: str) -> str:
     return text
 
 
-def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer: Any = None):
-    """Compile the graph. The model and the V2 client are passed in, so tests swap both."""
+def _place_note(kind: str | None, label: str) -> tuple[str, str]:
+    if kind == "comes_to_you":
+        return (f"Where do you live?",
+                f"{label} comes to your home, so I need to know your area. A county, ZIP code "
+                "or city is enough. A street address finds the closest.")
+    return (f"Where should I look for {label.lower()}?",
+            f"{label} is at a place you go to, so I need to know your area. A county, ZIP code "
+            "or city is enough. A street address finds the closest.")
+
+
+def build_graph(
+    model: PlanModel,
+    v2: V2Client,
+    settings: Settings,
+    checkpointer: Any = None,
+    geocoder: Geocoder | None = None,
+):
+    """Compile the graph. The model, the V2 client and the geocoder are passed in, so tests
+    swap all three."""
+    home_states = tuple(s.strip().upper() for s in settings.v2_home_states.split(",") if s.strip())
 
     def plan_of(state: AgentState) -> CarePlan:
         raw = state.get("care_plan") or {}
@@ -219,13 +291,102 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
         )
         return AIMessage(content=text, id=message_id)
 
+    # ---- place: the Regions API ----
+
+    async def _set_place(plan: CarePlan, place_id: str, options: dict[str, dict[str, Any]],
+                         calls: list[dict[str, Any]], turn: int) -> str | None:
+        """Set the person's place to a find_place result. Returns its name, or None."""
+        point = parse_point_id(place_id)
+        option = options.get(place_id) or {}
+        if point is not None and place_id in options:
+            plan.place = Place(label=option.get("name"), coords=point)
+            return option.get("name")
+        if not is_region_id(place_id) or (place_id not in options and not place_id.startswith("zip:")):
+            return None
+        try:
+            region = await v2.region(place_id)
+        except V2Error as error:
+            calls.append(V2Call(url=error.url, purpose="place_outline", status=error.status,
+                                turn=turn).model_dump())
+            if place_id not in options:
+                return None
+            # The outline is for the map only: the search still takes the id.
+            plan.place = Place(label=option.get("name"), region=[place_id])
+            return option.get("name")
+        calls.append(V2Call(url=region_url_of(place_id), purpose="place_outline", turn=turn).model_dump())
+        plan.place = Place(
+            label=region.name,
+            region=[region.id],
+            # A Region keeps no point: its centroid is not where the person is (a county's
+            # is often in its empty half, and dev's ZIP centroids all share one point), so a
+            # distance from it would mislead. Distances wait for a street address.
+            geometry=region.geometry,
+            attribution=region.attribution.text if region.attribution else None,
+        )
+        return region.name
+
+    def region_url_of(place_id: str) -> str:
+        return region_url(v2.base_url, place_id)
+
+    async def _find_place(words: str, calls: list[dict[str, Any]], turn: int) -> list[dict[str, Any]]:
+        """Up to 5 places for the person's words: Regions first, then a street address."""
+        zip_code = zip_of(words)
+        if zip_code:
+            return [{"id": f"zip:{zip_code}", "name": zip_code, "type": "zip"}]
+        found: list[dict[str, Any]] = []
+        if not looks_like_address(words):
+            name, state = split_state(words)
+            states = (state,) if state else home_states
+            try:
+                result = await v2.regions(name, states=states, limit=PLACE_OPTIONS)
+                calls.append(V2Call(url=regions_url(v2.base_url, name, (), states, PLACE_OPTIONS),
+                                    purpose="place_lookup", query=name, total=len(result.items),
+                                    turn=turn).model_dump())
+                found = [_option(r) for r in result.items]
+            except V2Error as error:
+                calls.append(V2Call(url=error.url, purpose="place_lookup", status=error.status,
+                                    query=name, turn=turn).model_dump())
+            if state:
+                # A state the person named is a bias for ranking; their place is in it.
+                found.sort(key=lambda o: 0 if (o.get("state") or "") == state else 1)
+        if not found and geocoder is not None:
+            found = [{"id": p.id, "name": p.name, "type": "address", "centroid": {"lng": p.lng, "lat": p.lat}}
+                     for p in await geocoder(words)]
+        return found
+
+    def _option(region: RegionSummary) -> dict[str, Any]:
+        return {"id": region.id, "name": region.name, "type": region.type, "state": region.state,
+                "centroid": region.centroid.model_dump() if region.centroid else None}
+
+    async def _ask_place(plan: CarePlan, config: RunnableConfig) -> list[AnyMessage]:
+        need = plan.need(plan.focus or "")
+        if need is None:
+            return []
+        stem, note = _place_note(place_kind(need.code), need.label)
+        args = AskPlaceArgs(need_code=need.code, need_label=need.label,
+                            kind=place_kind(need.code) or "visit", stem=stem, note=note)
+        return await _draw(ASK_PLACE, args.model_dump(), config)
+
     # ---- route: what arrived ----
 
     async def route(state: AgentState) -> dict[str, Any]:
-        plan = plan_of(state)
+        plan = refocus(plan_of(state))
+        trigger: str | None = None
         for raw in state.get("actions") or []:
-            plan = apply_action(plan, Action.model_validate(raw))
+            action = Action.model_validate(raw)
+            if action.type == "next_need":
+                # Only the need the button was drawn for: a double tap must not skip one.
+                if plan.focus and action.need_code in (None, plan.focus):
+                    plan = advance(plan)
+                    trigger = "next"
+            elif action.type == "skip_place":
+                plan.place_declined = True
+                trigger = "skip_place"
+            else:
+                plan = apply_action(plan, action)
         answers = list(state.get("answers") or [])
+        options = state.get("place_options") or {}
+        v2_calls = list(state.get("v2_calls") or [])
         followups = state.get("followups") or {}
         triaged = state.get("triage_question")
         tap_values: list[str] = []
@@ -257,13 +418,19 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
             if not picked:
                 continue
             answers.append(f"{question['stem']} -> {', '.join(labels[v] for v in picked)}")
+            # A choice whose value is a place find_place returned sets the place in code.
+            for value in picked:
+                if value in options:
+                    await _set_place(plan, value, options, v2_calls, state.get("turn", 0))
             tap_values += picked
         return {
             "care_plan": plan.model_dump(),
+            "v2_calls": v2_calls,
             "actions": [],
             "taps": [],
             "answers": answers,
             "tap_values": tap_values,
+            "trigger": trigger,
             # A new run of the loop starts clean.
             "scratch": [],
             "steps": 0,
@@ -275,9 +442,24 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
     def after_route(state: AgentState) -> str:
         if len(_humans(state)) > state.get("turn", 0):
             return "fan_out"
-        if state.get("tap_values"):
-            return "agent"  # no new words: no ack, no triage
+        trigger = state.get("trigger")
+        plan = plan_of(state)
+        if trigger == "next" and plan.focus is None:
+            return "wrap_up"
+        if trigger or state.get("tap_values"):
+            # No new words: no ack, no triage. A need met near the person waits for a place.
+            if place_gate(plan) and plan.focus not in (state.get("place_asked") or []):
+                return "ask_place"
+            return "agent"
         return END
+
+    async def ask_place(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        plan = plan_of(state)
+        return {"messages": await _ask_place(plan, config),
+                "place_asked": [*(state.get("place_asked") or []), plan.focus or ""]}
+
+    async def wrap_up(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        return {"messages": [await _say(WRAP_UP_MESSAGE, config)]}
 
     # ---- fan_out: ack, triage and agent at once ----
 
@@ -285,8 +467,12 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
         return {"turn": len(_humans(state)), "questions": 0, "triage_question": None, "ack_text": ""}
 
     async def ack(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        plan = plan_of(state)
+        focus = plan.need(plan.focus) if plan.focus else None
+        # A short answer ("King County") says nothing of the help: name the need it is for.
+        about = f"The help being looked for now: {focus.label}." if focus else None
         try:
-            message = await model.ack(_text(_humans(state)[-1]), config)
+            message = await model.ack(_text(_humans(state)[-1]), config, about)
         except Exception:  # noqa: BLE001 - a lost ack must never cost the turn
             return {}
         return {"messages": [message], "ack_text": str(message.content)}
@@ -336,8 +522,35 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
             lines.append("About the person: " + "; ".join(about))
         if plan.case_notes:
             lines.append("Case notes (never put these in a query): " + "; ".join(n.text for n in plan.case_notes))
+        own = [n for n in plan.needs if n.origin != "v2_inferred" and n.code != UNKNOWN_NEED]
+        if own:
+            focus = plan.need(plan.focus) if plan.focus else None
+            waiting = [n.label for n in own if n.status == "waiting"]
+            done = [n.label for n in own if n.status == "done"]
+            lines.append(
+                "One need at a time. "
+                + (f"Active now: {focus.code} {focus.label} ({focus.urgency}"
+                   f"{', met near the person: needs a place' if focus.needs_place else ''}). "
+                   if focus else "No active need: every need is done. ")
+                + (f"Waiting, in this order: {'; '.join(waiting)}. " if waiting else "")
+                + (f"Done: {'; '.join(done)}." if done else "")
+            )
         if plan.place and plan.place.label:
-            lines.append(f"Place: {plan.place.label}")
+            lines.append(f"Place: {plan.place.label}" + (f" ({', '.join(plan.place.region)})" if plan.place.region else ""))
+        elif plan.place_declined:
+            lines.append("Place: the person chose not to give one. Search without it; never ask again.")
+        else:
+            lines.append("Place: not known.")
+        if plan.focus and plan.focus in (state.get("place_asked") or []) and plan.place is None:
+            lines.append("Code asked the person where they are. If their words name a place, "
+                         "call find_place with those words.")
+        options = state.get("place_options") or {}
+        if options and plan.place is None:
+            lines.append("Places found: " + "; ".join(f"{i}: {o['name']}" for i, o in options.items()))
+        if state.get("trigger") == "next":
+            lines.append("The person tapped Next need: start the active need now.")
+        elif state.get("trigger") == "skip_place":
+            lines.append("The person chose to search without a place: search the active need now.")
         if plan.danger:
             lines.append("The person is in danger right now. Code sends urgency U-0 on every "
                          "search and shows the hotlines. Search for safety help.")
@@ -384,6 +597,8 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
                 last_text=_text(humans[-1]) if humans else "",
                 taps=list(state.get("tap_values") or []),
                 step=state.get("steps", 0),
+                trigger=_trigger_key(state, plan),
+                focus=plan.focus,
             ),
             config,
         )
@@ -417,6 +632,9 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
         messages: list[AnyMessage] = []
         for need in plan.needs:
             if need.origin == "v2_inferred" and need.code != UNKNOWN_NEED:
+                continue
+            # One need at a time: the active need's cards, or the words-only group.
+            if plan.focus and need.code != plan.focus:
                 continue
             if ids is None:
                 if need.code not in found:
@@ -453,6 +671,9 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
 
     async def tools(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         plan = plan_of(state)
+        #: The need that was active when this message came: a need the person brings up
+        #: later in the conversation may take its place, one from the same message may not.
+        focus_before = plan.focus if any(n.turn < state.get("turn", 0) for n in plan.needs) else None
         turn = state.get("turn", 0)
         scratch = list(state.get("scratch") or [])
         calls_asked = scratch[-1].tool_calls if scratch else []
@@ -473,21 +694,62 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
         # 1. The case first, so the searches use it.
         for call in named(CASE_TOOL_NAME):
             try:
-                update = sanitize(CarePlanUpdate.model_validate(call["args"]))
+                # The place comes from find_place and set_place, never from the case.
+                update = sanitize(CarePlanUpdate.model_validate(call["args"])).model_copy(update={"place": None})
             except ValidationError as error:
                 results[call["id"]] = f"error: {error.errors()[:3]}"
                 continue
-            plan = apply_update(plan, update, turn)
+            plan = refocus(apply_update(plan, update, turn))
             results[call["id"]] = "recorded. Needs: " + (", ".join(
-                f"{n.code} ({n.urgency})" for n in plan.needs if n.origin != "v2_inferred") or "none")
+                f"{n.code} ({n.urgency}, {n.status})" for n in plan.needs if n.origin != "v2_inferred")
+                or "none") + (f". Active: {plan.focus}" if plan.focus else "")
 
-        # 2. Searches, in parallel.
+        # 1b. The place, before the searches that use it.
+        place_options = dict(state.get("place_options") or {})
+        place_asked = list(state.get("place_asked") or [])
+        place_calls: list[dict[str, Any]] = []
+        looked_up = False
+        for call in named(FIND_PLACE):
+            try:
+                words = FindPlaceArgs.model_validate(call["args"]).words.strip()[:120]
+            except ValidationError as error:
+                results[call["id"]] = f"error: {error.errors()[:3]}"
+                continue
+            found_places = await _find_place(words, place_calls, turn)
+            place_options.update({o["id"]: o for o in found_places})
+            if len(found_places) == 1 and found_places[0]["type"] == "zip":
+                # A ZIP code typed on its own is not ambiguous: set it now.
+                name = await _set_place(plan, found_places[0]["id"], place_options, place_calls, turn)
+                results[call["id"]] = f"set: {name}" if name else "nothing found for that ZIP code"
+                continue
+            looked_up = looked_up or bool(found_places)
+            results[call["id"]] = (
+                "found: " + json.dumps([{"id": o["id"], "name": o["name"]} for o in found_places])
+                + ". Call set_place with the one the person meant. If more than one could fit, "
+                "ask with ask_followups, each Choice's value the id."
+                if found_places else
+                "nothing found. Ask for a county or a ZIP code in your message."
+            )
+        for call in named(SET_PLACE):
+            try:
+                place_id = SetPlaceArgs.model_validate(call["args"]).id.strip()
+            except ValidationError as error:
+                results[call["id"]] = f"error: {error.errors()[:3]}"
+                continue
+            name = await _set_place(plan, place_id, place_options, place_calls, turn)
+            results[call["id"]] = f"set: {name}" if name else "not set: use an id find_place returned"
+            if name:
+                looked_up = False
+        v2_calls += [V2Call.model_validate(c) for c in place_calls]
+
+        # 2. Searches, in parallel. One need at a time: every search is for the active need.
         jobs: list[tuple[dict[str, Any], list[str], SearchParams]] = []
         where: dict[str, Any] = {}
         if plan.place and plan.place.region:
             where["region"] = tuple(plan.place.region)
         elif plan.place and plan.place.coords:
             where["coords"] = plan.place.coords
+        ask_for_place = False
         for call in named(SEARCH):
             if searches >= SEARCH_LIMIT:
                 results[call["id"]] = f"not run: the limit of {SEARCH_LIMIT} searches this turn is reached"
@@ -504,8 +766,40 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
                     plan.needs.append(PlanNeed(code=code, label=need_label(code), urgency=args.urgency, turn=turn))
                 elif need.origin == "v2_inferred":
                     need.origin = "model"
+            refocus(plan)
+            note = ""
+            if plan.focus and codes and plan.focus not in codes:
+                asked = next((n for n in (plan.need(c) for c in codes)
+                              if n and n.turn == turn and n.status == "waiting"), None)
+                if focus_before and asked is not None:
+                    # The person brought up a new need: it is what they want now.
+                    switch_focus(plan, asked.code)
+                    note = f" {asked.label} is the active need now; {need_label(focus_before)} waits."
+                else:
+                    results[call["id"]] = (
+                        f"not run: one need at a time. The active need is {plan.focus}; the "
+                        "person taps Next need for the others. Search for the active need."
+                    )
+                    continue
+            if plan.focus:
+                if codes != [plan.focus] and not note:
+                    note = f" Searched for the active need only ({plan.focus}); the others wait their turn."
+                codes = [plan.focus]
+            if looked_up:
+                results[call["id"]] = "not run: set the place first (set_place), then search."
+                continue
+            if place_gate(plan):
+                ask_for_place = True
+                results[call["id"]] = (
+                    "not run: this need is met near the person and the place is not known. "
+                    + ("Code is asking them where they are now." if plan.focus not in place_asked else
+                       "Ask in your message for a county or ZIP code, or offer to search without one.")
+                )
+                continue
             needs = [n for n in (plan.need(c) for c in codes) if n is not None]
-            urgency = "U-0" if plan.danger else (None if args.urgency == "U-X" else args.urgency)
+            # The need's own urgency: one urgency per call, and the case holds it.
+            wanted = needs[0].urgency if plan.focus and needs else args.urgency
+            urgency = "U-0" if plan.danger else (None if wanted == "U-X" else wanted)
             params = SearchParams(
                 query=_query_for(plan, needs, args.query), needs=tuple(codes),
                 passed_needs=tuple(plan.passed_needs), urgency=urgency,  # type: ignore[arg-type]
@@ -549,7 +843,7 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
                 plan.needs = [n for n in plan.needs if n.code != UNKNOWN_NEED]
             file_results(plan, filed, response, result.url, params.query)
             found += [c for c in filed if c not in found]
-            results[call["id"]] = _services_text(plan, filed, total_of(response), response.weak_match)
+            results[call["id"]] = _services_text(plan, filed, total_of(response), response.weak_match) + note
 
             # V2's emergency question, from any answer: never suppressed, drawn once a turn.
             question = emergency_question_of(response)
@@ -566,6 +860,12 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
             elif not plan.danger and payload.options and triaged is None:
                 page += await _draw(ASK_EMERGENCY, payload.model_dump(), config)
                 triaged = payload.model_dump()
+
+        # 2b. "Where should I look?": once per need, drawn by code. It ends the turn.
+        if ask_for_place and plan.focus not in place_asked:
+            page += await _ask_place(plan, config)
+            place_asked.append(plan.focus or "")
+            presented = True
 
         # 3. Follow-up questions: checked against the library, then drawn without blocking.
         for call in named(ASK):
@@ -615,6 +915,8 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
         return {
             "care_plan": plan.model_dump(),
             "v2_calls": [c.model_dump() for c in v2_calls],
+            "place_options": place_options,
+            "place_asked": place_asked,
             "scratch": scratch,
             "searches": searches,
             "questions": questions,
@@ -650,8 +952,14 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
     builder.add_node("agent", agent)
     builder.add_node("tools", tools)
     builder.add_node("finish", finish)
+    builder.add_node("ask_place", ask_place)
+    builder.add_node("wrap_up", wrap_up)
     builder.add_edge(START, "route")
-    builder.add_conditional_edges("route", after_route, {"fan_out": "fan_out", "agent": "agent", END: END})
+    builder.add_conditional_edges("route", after_route, {
+        "fan_out": "fan_out", "agent": "agent", "ask_place": "ask_place", "wrap_up": "wrap_up", END: END,
+    })
+    builder.add_edge("ask_place", END)
+    builder.add_edge("wrap_up", END)
     builder.add_edge("fan_out", "ack")
     builder.add_edge("fan_out", "triage")
     builder.add_edge("fan_out", "agent")

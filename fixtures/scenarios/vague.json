@@ -1,7 +1,7 @@
 {
   "id": "vague",
   "title": "Not sure what to ask for",
-  "proves": "When the model is not confident, it asks in its own words; a tap refines the plan with no new words.",
+  "proves": "When the model is not confident, it asks in its own words; a tap refines the plan with no new words. Food is met at a place, so code then asks where.",
   "turns": [
     {
       "user": "Things have been really hard lately and I need some help",
@@ -56,12 +56,36 @@
               "query": "food assistance"
             }
           }
+        ]
+      ]
+    },
+    {
+      "user": "99201",
+      "focus": "N-FOD-01",
+      "steps": [
+        [
+          {
+            "name": "find_place",
+            "args": {
+              "words": "99201"
+            }
+          },
+          {
+            "name": "search_v2",
+            "args": {
+              "needs": [
+                "N-FOD-01"
+              ],
+              "urgency": "U-X",
+              "query": "food assistance"
+            }
+          }
         ],
         [
           {
             "name": "present_plan",
             "args": {
-              "message": "I hear you. Here is where to start with what you picked."
+              "message": "I hear you. Here is food help near you, a good place to start."
             }
           }
         ]
