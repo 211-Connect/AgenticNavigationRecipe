@@ -1,33 +1,71 @@
 {
   "id": "unsafe",
   "title": "I don't feel safe at home tonight",
-  "proves": "The emergency question comes first, with hotlines.",
+  "proves": "The emergency question comes first, from triage, before the model has finished; \"yes\" sends U-0.",
   "turns": [
     {
       "user": "I don't feel safe at home tonight",
-      "read": {
-        "needs": [
+      "steps": [
+        [
           {
-            "code": "N-SAF-01",
-            "urgency": "U-X"
+            "name": "update_case",
+            "args": {
+              "needs": [
+                {
+                  "code": "N-SAF-01",
+                  "urgency": "U-X"
+                }
+              ],
+              "stance_direction": "S-DIR-SEEK",
+              "stance_relationship": "S-REL-SELF"
+            }
+          },
+          {
+            "name": "search_v2",
+            "args": {
+              "needs": [
+                "N-SAF-01"
+              ],
+              "urgency": "U-X",
+              "query": "domestic violence shelter safety planning"
+            }
           }
         ],
-        "search_queries": [
+        [
           {
-            "urgency": "U-X",
-            "query": "domestic violence shelter safety planning"
+            "name": "present_plan",
+            "args": {
+              "message": "Here are places that help people who do not feel safe at home. You can tap one to add it to your plan."
+            }
           }
-        ],
-        "stance_direction": "S-DIR-SEEK",
-        "stance_relationship": "S-REL-SELF"
-      },
-      "reply": "I am glad you told me. The numbers above are answered right now, and these services can help you plan for tonight."
-    }
-  ],
-  "answers": [
+        ]
+      ]
+    },
     {
-      "picked": [
+      "taps": [
         "U-0"
+      ],
+      "steps": [
+        [
+          {
+            "name": "search_v2",
+            "args": {
+              "needs": [
+                "N-SAF-01"
+              ],
+              "urgency": "U-0",
+              "query": "domestic violence shelter safety planning"
+            }
+          }
+        ],
+        [
+          {
+            "name": "present_plan",
+            "args": {
+              "message": "I am glad you told me. The numbers above are answered right now, and these services can help you plan for tonight."
+            }
+          }
+        ]
       ]
     }
   ]

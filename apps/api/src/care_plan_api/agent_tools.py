@@ -1,0 +1,64 @@
+"""The agent's tools: what the model sends, as Pydantic models and OpenAI-style schemas.
+
+`update_case` comes from sune (`case_tool`). The other three are here. Code runs every one of
+them (graph.py, the `tools` node): the model only asks.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from sune import URGENCY_CODES, Urgency, need_codes
+
+SEARCH = "search_v2"
+ASK = "ask_followups"
+PRESENT = "present_plan"
+
+
+class SearchArgs(BaseModel):
+    needs: list[str] = Field(
+        default_factory=list,
+        description="SUNE need codes this search is for, all at the same urgency. Empty to "
+        "search by words only.",
+    )
+    urgency: Urgency = Field(default="U-X", description="One urgency level. U-X when unknown.")
+    query: str = Field(
+        description="2 to 6 words that name the help, not the person. No place names, no "
+        "personal details, never a case note."
+    )
+
+
+class AskArgs(BaseModel):
+    program: str = Field(
+        description="An OpenUI Lang program: FollowUps, Question, Choice, OwnWords only."
+    )
+
+
+class PresentArgs(BaseModel):
+    message: str = Field(description="One or two short sentences to the person.")
+    service_ids: list[str] | None = Field(
+        default=None,
+        description="Ids from the search results, best first. Leave out to show everything "
+        "found this turn. An empty list shows no new cards.",
+    )
+
+
+def _tool(name: str, description: str, model: type[BaseModel]) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {"name": name, "description": description, "parameters": model.model_json_schema()},
+    }
+
+
+def agent_tools() -> list[dict[str, Any]]:
+    search = _tool(SEARCH, "Search the service directory (V2) for needs at one urgency level.", SearchArgs)
+    props = search["function"]["parameters"]["properties"]
+    props["needs"]["items"]["enum"] = need_codes()
+    props["urgency"]["enum"] = list(URGENCY_CODES)
+    return [
+        search,
+        _tool(ASK, "Ask the person 1 to 3 short follow-up questions, as buttons to tap.", AskArgs),
+        _tool(PRESENT, "Show services and send one or two sentences. Ends the turn.", PresentArgs),
+    ]

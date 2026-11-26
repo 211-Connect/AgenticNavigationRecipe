@@ -112,6 +112,18 @@ test('details and the emergency question fit a phone', async ({ page }) => {
   expect(await smallTargets(page, '[data-testid="resource-details"]')).toEqual([]);
 });
 
+test('follow-up questions fit a phone', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Not sure' }).click();
+  const followups = page.getByTestId('followups');
+  await expect(followups).toBeVisible();
+  await expect(followups.getByRole('button', { name: 'A job' })).toBeVisible();
+  expect(await smallTargets(page, '[data-testid="followups"]')).toEqual([]);
+  expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+  await followups.getByRole('button', { name: 'Money for food' }).tap();
+  await expect(page.getByTestId('resource-group')).toHaveCount(1);
+});
+
 test('new chat is one tap on a phone', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'The veteran' }).click();

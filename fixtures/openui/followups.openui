@@ -1,0 +1,7 @@
+root = FollowUps([q1], w)
+q1 = Question("What do you need help with most?", [c1_1, c1_2, c1_3, c1_4], false)
+c1_1 = Choice("Money for food", "food")
+c1_2 = Choice("Rent or housing", "housing")
+c1_3 = Choice("Bills like power or water", "utilities")
+c1_4 = Choice("A job", "job")
+w = OwnWords()

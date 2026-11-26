@@ -1,9 +1,8 @@
 """The model behind the agent: OpenRouter for real runs, a scripted one for tests.
 
-Both do three things. `ack` streams one or two short sentences the moment a message
-arrives. `read` turns the conversation into a `CarePlanUpdate` (structured output through
-the needs tool). `reply` writes one or two sentences after the cards. Everything else in the
-agent is plain code, so behaviour around safety is the same on every model.
+Both do two things. `ack` streams one or two short sentences the moment a message arrives.
+`agent_step` is one step of the tool loop: it returns an AIMessage whose tool calls code then
+runs. Everything around safety is plain code, so it is the same on every model.
 """
 
 from __future__ import annotations
@@ -15,13 +14,16 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from langchain_core.callbacks.manager import adispatch_custom_event
+from dataclasses import dataclass, field
+
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 
-from sune import TOOL_NAME, CarePlan, CarePlanUpdate, GroupQuery, care_plan_tool, catalogue_text
+from sune import case_tool, catalogue_text
 
 from .offline import fixtures_dir
-from .prompts import ACK_MAX_TOKENS, ACK_PROMPT, READ_PROMPT, REPLY_PROMPT
+from .agent_tools import agent_tools
+from .prompts import ACK_MAX_TOKENS, ACK_PROMPT, AGENT_PROMPT
 from .settings import Settings
 
 
@@ -36,18 +38,28 @@ CACHE_CONTROL = {"type": "ephemeral"}
 CANNED_ACK = "Thank you for telling me. I am looking for help for you now."
 
 
+@dataclass
+class AgentStep:
+    """What one step of the loop sees. A real model reads `messages`; the scripted one keys
+    on `last_text` or `taps` and `step`, so the same scenario always plays the same way."""
+
+    #: The conversation, then the notes for this step, then this turn's tool calls and results.
+    messages: list[BaseMessage]
+    last_text: str
+    #: The values the person tapped, when this run was started by taps.
+    taps: list[str] = field(default_factory=list)
+    #: 0 for the first step of this run.
+    step: int = 0
+
+
 class PlanModel(Protocol):
     async def ack(self, last_text: str, config: RunnableConfig) -> AIMessage: ...
 
-    async def read(
-        self, transcript: list[BaseMessage], plan: CarePlan, config: RunnableConfig
-    ) -> CarePlanUpdate: ...
-
-    async def reply(self, context: str, last_text: str, config: RunnableConfig) -> AIMessage: ...
+    async def agent_step(self, step: AgentStep, config: RunnableConfig) -> AIMessage: ...
 
 
 def _quiet(config: RunnableConfig) -> RunnableConfig:
-    """Keep a model call out of the AG-UI stream: the Read step is not chat."""
+    """Keep a model call out of the AG-UI stream: the agent's tool calls are not chat."""
     metadata = {**(config.get("metadata") or {}), "emit-messages": False, "emit-tool-calls": False}
     return {**config, "metadata": metadata}
 
@@ -69,12 +81,12 @@ class OpenRouterModel:
         }
         # One model name on every call: a :nitro suffix or a fixed provider.order would break
         # OpenRouter's sticky routing, and with it the warm prompt cache.
-        self._reader = ChatOpenAI(temperature=0, streaming=False, **common).bind_tools(
-            [care_plan_tool()], tool_choice=TOOL_NAME
+        # tool_choice "required": every step is a tool call, and present_plan ends the turn.
+        self._agent = ChatOpenAI(temperature=0.2, streaming=False, **common).bind_tools(
+            [case_tool(), *agent_tools()], tool_choice="required"
         )
-        self._writer = ChatOpenAI(temperature=0.3, streaming=True, **common)
         self._acker = ChatOpenAI(temperature=0.3, streaming=True, **common)
-        self._system = READ_PROMPT.format(catalogue=catalogue_text())
+        self._system = AGENT_PROMPT.format(catalogue=catalogue_text())
 
     @staticmethod
     def _body(config: RunnableConfig) -> dict[str, Any]:
@@ -106,26 +118,11 @@ class OpenRouterModel:
         )
         return AIMessage(content=str(message.content), id=message.id)
 
-    async def read(
-        self, transcript: list[BaseMessage], plan: CarePlan, config: RunnableConfig
-    ) -> CarePlanUpdate:
-        message = await self._reader.bind(extra_body=self._body(config)).ainvoke(
-            [SystemMessage(self._system), *transcript], config=_quiet(config)
+    async def agent_step(self, step: AgentStep, config: RunnableConfig) -> AIMessage:
+        message = await self._agent.bind(extra_body=self._body(config)).ainvoke(
+            [SystemMessage(self._system), *step.messages], config=_quiet(config)
         )
-        calls = getattr(message, "tool_calls", None) or []
-        if not calls:
-            return CarePlanUpdate()
-        try:
-            return CarePlanUpdate.model_validate(calls[0]["args"])
-        except ValueError:
-            return CarePlanUpdate()
-
-    async def reply(self, context: str, last_text: str, config: RunnableConfig) -> AIMessage:
-        message = await self._writer.bind(extra_body=self._body(config)).ainvoke(
-            [SystemMessage(REPLY_PROMPT.format(context=context)), HumanMessage(last_text)],
-            config=config,
-        )
-        return AIMessage(content=str(message.content), id=message.id)
+        return AIMessage(content=str(message.content or ""), tool_calls=getattr(message, "tool_calls", None) or [])
 
 
 def load_scenarios(directory: Path | None = None) -> dict[str, dict[str, Any]]:
@@ -134,7 +131,12 @@ def load_scenarios(directory: Path | None = None) -> dict[str, dict[str, Any]]:
 
 
 class ScriptedModel:
-    """Answers from fixtures/scenarios: the same words in always give the same update out."""
+    """Plays fixtures/scenarios: the same words (or taps) in give the same tool calls out.
+
+    A scenario turn is either `{"user": text, "steps": [...]}` or `{"taps": [values],
+    "steps": [...]}`. Each step is a list of tool calls `{"name", "args"}`. Past the last
+    step, or for words no scenario knows, the model asks what the person needs.
+    """
 
     def __init__(
         self,
@@ -147,11 +149,21 @@ class ScriptedModel:
         self._turns: dict[str, dict[str, Any]] = {}
         for scenario in (scenarios if scenarios is not None else load_scenarios()).values():
             for turn in scenario["turns"]:
-                self._turns[self._key(turn["user"])] = turn
+                self._turns[self.key_of(turn)] = turn
 
     @staticmethod
     def _key(text: str) -> str:
         return " ".join(text.lower().split())
+
+    @classmethod
+    def key_of(cls, turn: dict[str, Any]) -> str:
+        if "taps" in turn:
+            return "taps:" + ",".join(sorted(turn["taps"]))
+        return cls._key(turn["user"])
+
+    def turn_for(self, last_text: str, taps: list[str]) -> dict[str, Any] | None:
+        key = "taps:" + ",".join(sorted(taps)) if taps else self._key(last_text)
+        return self._turns.get(key)
 
     async def ack(self, last_text: str, config: RunnableConfig) -> AIMessage:
         turn = self._turns.get(self._key(last_text))
@@ -162,29 +174,40 @@ class ScriptedModel:
         )
         return AIMessage(content=text, id=message_id)
 
-    async def read(
-        self, transcript: list[BaseMessage], plan: CarePlan, config: RunnableConfig
-    ) -> CarePlanUpdate:
-        if self._read_delay:
+    async def agent_step(self, step: AgentStep, config: RunnableConfig) -> AIMessage:
+        turn = self.turn_for(step.last_text, step.taps)
+        steps = (turn or {}).get("steps") or UNSURE_STEPS
+        # The first step "reads"; the last one, present_plan, takes as long as a written reply.
+        if step.step == 0 and self._read_delay:
             await asyncio.sleep(self._read_delay)
-        text = next((str(m.content) for m in reversed(transcript) if m.type == "human"), "")
-        turn = self._turns.get(self._key(text))
-        if turn is None:
-            # Not confident about anything: only a query goes, and V2's question asks.
-            return CarePlanUpdate(search_queries=[GroupQuery(urgency="U-X", query="general help")])
-        return CarePlanUpdate.model_validate(turn["read"])
-
-    async def reply(self, context: str, last_text: str, config: RunnableConfig) -> AIMessage:
-        turn = self._turns.get(self._key(last_text))
-        text = (turn or {}).get("reply") or "Here is what I found. Tap a card to add it to your plan."
-        message_id = f"reply-{uuid.uuid4()}"
-        if self._reply_delay:
+        calls = steps[step.step] if step.step < len(steps) else steps[-1]
+        if any(c["name"] == "present_plan" for c in calls) and self._reply_delay:
             await asyncio.sleep(self._reply_delay)
-        # A scripted reply does not stream, so it is emitted as one AG-UI text message.
-        await adispatch_custom_event(
-            "manually_emit_message", {"message_id": message_id, "message": text}, config=config
+        return AIMessage(
+            content="",
+            tool_calls=[
+                {"id": f"call-{uuid.uuid4().hex[:8]}", "name": c["name"], "args": c["args"]}
+                for c in calls
+            ],
         )
-        return AIMessage(content=text, id=message_id)
+
+
+#: What the scripted model does with words it does not know: ask, then end the turn.
+UNSURE_STEPS: list[list[dict[str, Any]]] = [
+    [{"name": "ask_followups", "args": {"program": "\n".join([
+        "root = FollowUps([q1], w)",
+        'q1 = Question("What do you need help with most?", [c1, c2, c3, c4], false)',
+        'c1 = Choice("Money for food", "food")',
+        'c2 = Choice("Rent or housing", "housing")',
+        'c3 = Choice("Bills like power or water", "utilities")',
+        'c4 = Choice("A job", "job")',
+        "w = OwnWords()",
+    ])}}],
+    [{"name": "present_plan", "args": {
+        "message": "I want to find the right help. Tap what fits best, or tell me in your own words.",
+        "service_ids": [],
+    }}],
+]
 
 
 def build_model(settings: Settings) -> PlanModel:

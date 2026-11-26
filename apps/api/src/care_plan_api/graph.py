@@ -1,22 +1,27 @@
-"""The care plan agent: one LangGraph graph, one path (agent-led).
+"""The care plan agent: one LangGraph graph, one path.
 
-    route -> fan_out -> search -> (ask) -> present
-                          ^-------'
-    route -> apply_actions
+    START -> route
+              |- card tap, emergency skip -------------------------------> END (no model)
+              |- held taps -------------------------> agent <-> tools --> END
+              '- new message -> fan_out -> ack ----------------------------> END
+                                        -> triage -------------------------> END
+                                        -> agent <-> tools --> (finish) --> END
 
-* fan_out  a new message starts three things at once:
+* route    applies card actions and the taps held on the page, then picks a branch.
+* fan_out  a new message starts three branches at once:
            ack     one or two short sentences, streamed, before any search;
            triage  V2's emergency check on the person's own words. Its question is drawn
-                   the moment V2 answers (the ask_emergency card), before read finishes;
-           read    the model fills the care plan and writes one query per urgency level.
-* search   one V2 call per urgency level, in parallel, with clarify=never. With no
-           confident need, only a query goes and V2's own question is relayed.
-* ask      a LangGraph interrupt. A tapped option is applied as it is, with no model call.
-           Typed text is a new message: it goes back to fan_out, so triage runs on it.
-* present  draws the cards (UI tool calls) and writes one or two sentences.
-* apply_actions  add / dismiss / remove from a card: no model call, no V2 call.
+                   the moment V2 answers (the ask_emergency card), ahead of everything;
+           agent   the tool loop.
+* agent    one model step: tool calls only (update_case, search_v2, ask_followups,
+           present_plan).
+* tools    code runs them: checks every code against SUNE, builds and sends the V2 URLs,
+           checks follow-up questions against the library, checks every presented service
+           came from a V2 answer, and draws the cards.
+* finish   a limit was reached: present what was found.
 
-Triage, the hotlines and U-0 are plain code: the model never writes a crisis question.
+Triage, the hotlines, U-0 and the service-id check are plain code: the model never writes
+a hotline or a crisis question, and no case note reaches a search query.
 """
 
 from __future__ import annotations
@@ -32,27 +37,30 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
-from langgraph.types import interrupt
+from pydantic import ValidationError
 
 from sune import (
+    CASE_TOOL_NAME,
     UNKNOWN_NEED,
+    URGENCY_CODES,
     CarePlan,
+    CarePlanUpdate,
     CodeDetail,
     IntentEcho,
     PlanNeed,
     V2Call,
     build_query,
+    is_need,
     label_of,
+    need_label,
     sanitize,
     words_for,
 )
 from v2_client import (
     Question,
     SearchParams,
-    SearchResponse,
     V2Client,
     V2Error,
-    answer_changes,
     canonical_type,
     emergency_question_of,
     hotlines_of,
@@ -61,33 +69,39 @@ from v2_client import (
     visible_options,
 )
 
+from .agent_tools import ASK, PRESENT, SEARCH, AskArgs, PresentArgs, SearchArgs
 from .contract import (
     ASK_EMERGENCY,
     SHOW_EMERGENCY,
+    SHOW_FOLLOWUPS,
     SHOW_RESOURCES,
     Action,
+    FollowUpChoice,
+    FollowUpQuestion,
     Hotline,
-    QuestionAnswer,
     QuestionOption,
     QuestionPayload,
     ShowEmergencyArgs,
+    ShowFollowupsArgs,
     ShowResourcesArgs,
+    Tap,
 )
-from .models import PlanModel
+from .followups import PHONE_LIKE, FollowUpError, parse, write_program
+from .models import AgentStep, PlanModel
 from .openui import resource_carousel
-from .plan_ops import (
-    apply_action,
-    apply_answer,
-    apply_update,
-    file_results,
-    most_urgent,
-    sendable_needs,
-    urgency_groups,
-)
+from .plan_ops import apply_action, apply_update, file_results
+from .prompts import AGENT_NOTES
 from .settings import Settings
 
 CHECK_LIMIT = 1
 MAX_QUERY_CHARS = 500
+#: Limits per turn. A limit reached means the agent presents what it has.
+SEARCH_LIMIT = 4
+QUESTION_LIMIT = 3
+STEP_LIMIT = 6
+MAX_MESSAGE_CHARS = 400
+FALLBACK_MESSAGE = "Here is what I found. Tap a card to add it to your plan."
+NOTHING_MESSAGE = "I have not found services yet. Tell me a little more about what you need."
 
 
 class AgentState(TypedDict, total=False):
@@ -95,21 +109,30 @@ class AgentState(TypedDict, total=False):
     #: Shared with the page (see contract.SharedState).
     care_plan: dict[str, Any]
     actions: list[dict[str, Any]]
+    taps: list[dict[str, Any]]
     v2_calls: list[dict[str, Any]]
     #: Agent bookkeeping.
     turn: int
-    queries: dict[str, str]
-    #: What the ack said this turn, so the reply does not say it again.
+    #: This run's tool calls and results. Not chat: never shown, reset every run.
+    scratch: list[AnyMessage]
+    steps: int
+    searches: int
+    #: Follow-up questions asked since the last new message.
+    questions: int
+    #: The values tapped for this run, when taps started it.
+    tap_values: list[str]
+    #: What the person tapped, as "question -> answer" lines, for the whole conversation.
+    answers: list[str]
+    #: Every follow-up question drawn, by id (a FollowUpQuestion).
+    followups: dict[str, dict[str, Any]]
     ack_text: str
-    #: The emergency question triage found this turn (a QuestionPayload), already drawn.
+    #: The emergency question drawn this turn (a QuestionPayload).
     triage_question: dict[str, Any] | None
-    asked: list[str]
-    questions_asked: int
-    pending_question: dict[str, Any] | None
-    emergency_card: dict[str, Any] | None
-    to_present: list[str]
-    replied_turn: int
-    search_error: str | None
+    #: The turn a hotline card (show_emergency) was last drawn.
+    hotline_turn: int
+    #: Need codes that got results in this run.
+    found: list[str]
+    presented: bool
 
 
 class SharedOutput(TypedDict, total=False):
@@ -118,6 +141,7 @@ class SharedOutput(TypedDict, total=False):
     messages: Annotated[list[AnyMessage], add_messages]
     care_plan: dict[str, Any]
     actions: list[dict[str, Any]]
+    taps: list[dict[str, Any]]
     v2_calls: list[dict[str, Any]]
 
 
@@ -159,6 +183,14 @@ def _question_payload(question: Question, url: str | None) -> QuestionPayload:
     )
 
 
+def _safe_message(text: str | None, fallback: str) -> str:
+    """The model's sentences, as plain code allows them: short, and never a phone number."""
+    text = " ".join((text or "").split())[:MAX_MESSAGE_CHARS]
+    if not text or PHONE_LIKE.search(text):
+        return fallback
+    return text
+
+
 def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer: Any = None):
     """Compile the graph. The model and the V2 client are passed in, so tests swap both."""
 
@@ -169,87 +201,199 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
         plan.locale = v2.locale
         return plan
 
-    # ---- route: a tap, a new message, or nothing to do ----
+    async def _draw(name: str, args: dict[str, Any], config: RunnableConfig) -> list[AnyMessage]:
+        """Draw a card: a UI tool call whose arguments are the card data."""
+        call_id = f"{name}-{uuid.uuid4()}"
+        await adispatch_custom_event(
+            "manually_emit_tool_call", {"id": call_id, "name": name, "args": args}, config=config
+        )
+        return [
+            AIMessage(content="", id=call_id, tool_calls=[{"id": call_id, "name": name, "args": args}]),
+            ToolMessage(content="shown", tool_call_id=call_id, id=f"{call_id}-result"),
+        ]
 
-    def route(state: AgentState) -> str:
-        if state.get("actions"):
-            return "apply_actions"
-        if len(_humans(state)) > state.get("turn", 0):
-            return "fan_out"
-        return END
+    async def _say(text: str, config: RunnableConfig) -> AIMessage:
+        message_id = f"message-{uuid.uuid4()}"
+        await adispatch_custom_event(
+            "manually_emit_message", {"message_id": message_id, "message": text}, config=config
+        )
+        return AIMessage(content=text, id=message_id)
 
-    async def apply_actions(state: AgentState) -> dict[str, Any]:
+    # ---- route: what arrived ----
+
+    async def route(state: AgentState) -> dict[str, Any]:
         plan = plan_of(state)
         for raw in state.get("actions") or []:
             plan = apply_action(plan, Action.model_validate(raw))
-        return {"care_plan": plan.model_dump(), "actions": []}
+        answers = list(state.get("answers") or [])
+        followups = state.get("followups") or {}
+        triaged = state.get("triage_question")
+        tap_values: list[str] = []
+        for raw in state.get("taps") or []:
+            try:
+                tap = Tap.model_validate(raw)
+            except ValidationError:
+                continue
+            if tap.kind == "emergency":
+                options = {o["value"]: o["label"] for o in (triaged or {}).get("options", [])}
+                value = next((v for v in tap.picked if v in URGENCY_CODES), None)
+                if tap.skipped or value is None:
+                    answers.append("The safety question: skipped")
+                    continue  # nothing new to search on
+                if value == "U-0":
+                    plan.danger = True  # every later search sends urgency=U-0
+                else:
+                    for need in plan.needs:
+                        if need.urgency == "U-X":
+                            need.urgency = value  # type: ignore[assignment]
+                answers.append(f"The safety question: {options.get(value, value)}")
+                tap_values.append(value)
+                continue
+            question = followups.get(tap.question_id)
+            if question is None or tap.skipped:
+                continue
+            labels = {c["value"]: c["label"] for c in question["choices"]}
+            picked = [v for v in tap.picked if v in labels]
+            if not picked:
+                continue
+            answers.append(f"{question['stem']} -> {', '.join(labels[v] for v in picked)}")
+            tap_values += picked
+        return {
+            "care_plan": plan.model_dump(),
+            "actions": [],
+            "taps": [],
+            "answers": answers,
+            "tap_values": tap_values,
+            # A new run of the loop starts clean.
+            "scratch": [],
+            "steps": 0,
+            "searches": 0,
+            "found": [],
+            "presented": False,
+        }
 
-    # ---- fan_out: ack, triage and read at once ----
+    def after_route(state: AgentState) -> str:
+        if len(_humans(state)) > state.get("turn", 0):
+            return "fan_out"
+        if state.get("tap_values"):
+            return "agent"  # no new words: no ack, no triage
+        return END
 
-    async def triage(words: str, turn: int, config: RunnableConfig):
+    # ---- fan_out: ack, triage and agent at once ----
+
+    async def fan_out(state: AgentState) -> dict[str, Any]:
+        return {"turn": len(_humans(state)), "questions": 0, "triage_question": None, "ack_text": ""}
+
+    async def ack(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        try:
+            message = await model.ack(_text(_humans(state)[-1]), config)
+        except Exception:  # noqa: BLE001 - a lost ack must never cost the turn
+            return {}
+        return {"messages": [message], "ack_text": str(message.content)}
+
+    async def triage(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         """V2's emergency check on the person's own words: no urgency, clarify=never, limit=1.
 
         A caller urgency hides V2's emergency question, and the model's 2 to 6 words could
         hide the danger, so this is its own call. Its answer is read only for the emergency
-        question, which is drawn here, the moment V2 answers, ahead of everything else.
+        question, which is drawn the moment V2 answers, ahead of everything else.
         """
+        turn = len(_humans(state))
+        words = _text(_humans(state)[-1])[:MAX_QUERY_CHARS]
         params = SearchParams(query=words, clarify="never", limit=CHECK_LIMIT)
+        calls = list(state.get("v2_calls") or [])
         try:
             result = await v2.search(params)
         except V2Error as error:
-            call = V2Call(url=error.url, purpose="emergency_check", status=error.status,
-                          query=params.query, turn=turn)
-            return call, None, []
+            calls.append(V2Call(url=error.url, purpose="emergency_check", status=error.status,
+                                query=params.query, turn=turn).model_dump())
+            return {"v2_calls": calls}
         response = result.response
-        call = V2Call(url=result.url, purpose="emergency_check", query=params.query,
-                      total=total_of(response), weak_match=response.weak_match, turn=turn)
+        calls.append(V2Call(url=result.url, purpose="emergency_check", query=params.query,
+                            total=total_of(response), weak_match=response.weak_match,
+                            turn=turn).model_dump())
         question = emergency_question_of(response)
         if question is None:
-            return call, None, []
+            return {"v2_calls": calls}
         payload = _question_payload(question, result.url)
-        # An interrupt reaches the page only when the run stops, after read and search. So
-        # the question is drawn now as a UI tool call; the interrupt that follows takes the
-        # answer, and a tap made before it arrives waits on the page.
         drawn = await _draw(ASK_EMERGENCY, payload.model_dump(), config)
-        return call, payload, drawn
+        return {"v2_calls": calls, "triage_question": payload.model_dump(), "messages": drawn}
 
-    async def ack(text: str, config: RunnableConfig) -> AIMessage | None:
-        try:
-            return await model.ack(text, config)
-        except Exception:  # noqa: BLE001 - a lost ack must never cost the turn
-            return None
+    # ---- agent: one model step ----
 
-    async def fan_out(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+    def _notes(state: AgentState, plan: CarePlan) -> str:
+        lines: list[str] = []
+        if plan.needs:
+            lines.append("Needs: " + "; ".join(
+                f"{n.code} {n.label} ({n.urgency}{', a guess from the search' if n.origin == 'v2_inferred' else ''})"
+                for n in plan.needs
+            ))
+        else:
+            lines.append("Needs: none recorded yet")
+        about = [c.label + (f": {c.value}" if c.value else "") for c in plan.characteristics]
+        about += [f"{b.label} ({n.label})" for n in plan.needs for b in n.barriers]
+        if about:
+            lines.append("About the person: " + "; ".join(about))
+        if plan.case_notes:
+            lines.append("Case notes (never put these in a query): " + "; ".join(n.text for n in plan.case_notes))
+        if plan.place and plan.place.label:
+            lines.append(f"Place: {plan.place.label}")
+        if plan.danger:
+            lines.append("The person is in danger right now. Code sends urgency U-0 on every "
+                         "search and shows the hotlines. Search for safety help.")
+        found = [
+            f"{c.id}: {c.name} (covers {', '.join(c.matched_needs) or 'search words'})"
+            for n in plan.needs for c in n.candidates
+        ]
+        if found:
+            seen: set[str] = set()
+            unique = [line for line in found if not (line in seen or seen.add(line))]
+            lines.append("Services found so far (id: name):\n" + "\n".join(unique[:30]))
+        asked = [q["stem"] for q in (state.get("followups") or {}).values()]
+        if asked:
+            lines.append("Questions already asked: " + " | ".join(asked))
+        if state.get("answers"):
+            lines.append("What the person tapped: " + " | ".join(state["answers"]))
+        if state.get("triage_question"):
+            lines.append("Code showed the search service's safety question. Never ask about safety.")
+        if state.get("ack_text"):
+            lines.append(f"You already said this turn: {state['ack_text']}")
+        if state.get("tap_values"):
+            lines.append("This turn started from taps, not new words: refine the plan with them.")
+        lines.append(
+            f"Left this turn: {SEARCH_LIMIT - state.get('searches', 0)} searches, "
+            f"{QUESTION_LIMIT - state.get('questions', 0)} questions, "
+            f"{STEP_LIMIT - state.get('steps', 0)} steps."
+        )
+        return "\n".join(lines)
+
+    async def agent(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        plan = plan_of(state)
         humans = _humans(state)
-        turn = len(humans)
-        words = _text(humans[-1])
         transcript = [
             m
             for m in state.get("messages", [])
             if isinstance(m, HumanMessage)
             or (isinstance(m, AIMessage) and m.content and not m.tool_calls)
         ]
-        plan = plan_of(state)
-        acked, (check, question, drawn), update = await asyncio.gather(
-            ack(words, config),
-            triage(words[:MAX_QUERY_CHARS], turn, config),
-            model.read(transcript, plan, config),
+        scratch = list(state.get("scratch") or [])
+        prompt = [*transcript, HumanMessage(AGENT_NOTES.format(notes=_notes(state, plan))), *scratch]
+        message = await model.agent_step(
+            AgentStep(
+                messages=prompt,
+                last_text=_text(humans[-1]) if humans else "",
+                taps=list(state.get("tap_values") or []),
+                step=state.get("steps", 0),
+            ),
+            config,
         )
-        plan = apply_update(plan, sanitize(update), turn)
-        calls = [*(state.get("v2_calls") or []), check.model_dump()]
-        return {
-            "care_plan": plan.model_dump(),
-            "v2_calls": calls,
-            "turn": turn,
-            "queries": {q.urgency: q.query for q in update.search_queries},
-            # New words: answers remembered for the old words must not hide a question.
-            "asked": [],
-            "ack_text": str(acked.content) if acked else "",
-            "triage_question": question.model_dump() if question else None,
-            "messages": [*drawn, *([acked] if acked else [])],
-        }
+        return {"scratch": [*scratch, message], "steps": state.get("steps", 0) + 1}
 
-    # ---- search ----
+    def after_agent(state: AgentState) -> str:
+        last = (state.get("scratch") or [None])[-1]
+        return "tools" if isinstance(last, AIMessage) and last.tool_calls else "finish"
+
+    # ---- tools: code runs what the model asked for ----
 
     def _query_for(plan: CarePlan, needs: list[PlanNeed], written: str | None) -> str:
         barriers = [
@@ -265,259 +409,255 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
             case_notes=[n.text for n in plan.case_notes],
         )
 
-    async def search(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
-        plan = plan_of(state)
-        turn = state.get("turn", 0)
-        queries = state.get("queries") or {}
-        asked = list(state.get("asked") or [])
-        needs = sendable_needs(plan)
-        # No confident need: only a query goes, and V2's own question is relayed.
-        relay = not needs
-        place = plan.place
-        where: dict[str, Any] = {}
-        if place and place.region:
-            where["region"] = tuple(place.region)
-        elif place and place.coords:
-            where["coords"] = place.coords
-
-        # (purpose, the needs the call is for, its parameters)
-        jobs: list[tuple[str, list[PlanNeed], SearchParams]] = []
-        if plan.danger:
-            # The one place the agent acts before V2 does: it heard danger, so it says so.
-            written = next(iter(queries.values()), None)
-            jobs.append(("search", needs, SearchParams(
-                query=_query_for(plan, needs, written), needs=tuple(n.code for n in needs),
-                passed_needs=tuple(plan.passed_needs), urgency="U-0", clarify="never",
-                limit=settings.result_limit, **where)))
-        elif relay:
-            written = queries.get(most_urgent(needs) or "U-X") or next(iter(queries.values()), None)
-            jobs.append(("search", needs, SearchParams(
-                query=_query_for(plan, needs, written), needs=tuple(n.code for n in needs),
-                passed_needs=tuple(plan.passed_needs), urgency=most_urgent(needs),  # type: ignore[arg-type]
-                limit=settings.result_limit, **where)))
-        else:
-            for urgency, group in urgency_groups(needs):
-                jobs.append(("search", group, SearchParams(
-                    query=_query_for(plan, group, queries.get(urgency)),
-                    needs=tuple(n.code for n in group), passed_needs=tuple(plan.passed_needs),
-                    urgency=None if urgency == "U-X" else urgency,  # type: ignore[arg-type]
-                    clarify="never", limit=settings.result_limit, **where)))
-
-        async def call(params: SearchParams):
-            try:
-                return await v2.search(params)
-            except V2Error as error:
-                return error
-
-        results = await asyncio.gather(*(call(params) for _, _, params in jobs))
-
-        calls = [V2Call.model_validate(c) for c in state.get("v2_calls") or []]
-        to_present: list[str] = list(state.get("to_present") or [])
-        answered: list[tuple[SearchResponse, str]] = []
-        relay_answer: tuple[SearchResponse, str] | None = None
-        error_text: str | None = None
-        for (purpose, group, params), result in zip(jobs, results):
-            codes = [n.code for n in group]
-            if isinstance(result, V2Error):
-                calls.append(V2Call(url=result.url, purpose=purpose, status=result.status,  # type: ignore[arg-type]
-                                    urgency=params.urgency, needs=codes, query=params.query, turn=turn))
-                error_text = f"The search service answered {result.status}."
-                continue
-            response = result.response
-            calls.append(V2Call(url=result.url, purpose=purpose, urgency=params.urgency,  # type: ignore[arg-type]
-                                needs=codes, query=params.query, total=total_of(response),
-                                weak_match=response.weak_match, turn=turn))
-            answered.append((response, result.url))
-            if purpose != "search":
-                continue
-            if relay and not plan.danger:
-                relay_answer = (response, result.url)
-            if not codes:
-                # No confirmed need yet: show V2's guesses as badges, and the hits in one group.
-                for guess in response.intent.needs:
-                    if guess.state == "use" and plan.need(guess.value) is None:
-                        plan.needs.append(PlanNeed(
-                            code=guess.value, label=label_of(guess.value), origin="v2_inferred",
-                            turn=turn, intent=IntentEcho(source=guess.source, state=guess.state,
-                                                         confidence=guess.confidence)))
-                if response.hits:
-                    if plan.need(UNKNOWN_NEED) is None:
-                        plan.needs.append(PlanNeed(code=UNKNOWN_NEED, label=label_of(UNKNOWN_NEED),
-                                                   origin="v2_inferred", turn=turn))
-                    codes = [UNKNOWN_NEED]
-            else:
-                plan.needs = [n for n in plan.needs if n.code != UNKNOWN_NEED]
-            for code in file_results(plan, codes, response, result.url, params.query):
-                if code not in to_present:
-                    to_present.append(code)
-
-        # Decide. An emergency question comes first: triage's, then any a search brought.
-        pending: QuestionPayload | None = None
-        card: ShowEmergencyArgs | None = None
-        triaged = state.get("triage_question")
-        emergencies = [QuestionPayload.model_validate(triaged)] if triaged else []
-        emergencies += [
-            _question_payload(question, url)
-            for response, url in answered
-            if (question := emergency_question_of(response)) is not None
-        ]
-        if plan.danger:
-            # U-0 was sent, so V2's hotline-only answer is the one to show: a question with
-            # answers would ask what the person already said.
-            emergencies.sort(key=lambda payload: bool(payload.options))
-        for payload in emergencies:
-            if payload.options and not plan.danger:
-                if payload.id not in asked:
-                    pending = payload
-            else:
-                # Hotlines only (a caller U-0): nothing to answer, so it is a card. It closes
-                # the question triage drew, which nobody needs to answer now.
-                card = ShowEmergencyArgs(stem=payload.stem, hotlines=payload.hotlines,
-                                         placement=payload.placement, v2_url=payload.v2_url,
-                                         replaces=triaged["id"] if triaged else None)
-            break
-        if pending is None and relay_answer and state.get("questions_asked", 0) < settings.question_limit:
-            response, url = relay_answer
-            for question in response.questions:
-                if canonical_type(question.type) == "emergency" or question.id in asked:
-                    continue
-                payload = _question_payload(question, url)
-                if payload.options or payload.allow_other:
-                    pending = payload
-                    break
-
-        return {
-            "care_plan": plan.model_dump(),
-            "v2_calls": [c.model_dump() for c in calls],
-            "to_present": to_present,
-            "pending_question": pending.model_dump() if pending else None,
-            "emergency_card": card.model_dump() if card else state.get("emergency_card"),
-            "search_error": error_text,
-        }
-
-    def after_search(state: AgentState) -> str:
-        pending = state.get("pending_question")
-        if pending and (pending["kind"] == "emergency" or pending["placement"] != "with_results"):
-            return "ask"
-        return "present"
-
-    # ---- ask ----
-
-    async def ask(state: AgentState) -> dict[str, Any]:
-        payload = QuestionPayload.model_validate(state["pending_question"])
-        raw = interrupt(payload.model_dump())
-        if isinstance(raw, str):
-            try:
-                raw = json.loads(raw)
-            except ValueError:
-                raw = {"other": raw}
-        answer = QuestionAnswer.model_validate(raw or {})
-        plan = plan_of(state)
-        turn = state.get("turn", 0)
-        out: dict[str, Any] = {
-            "pending_question": None,
-            "asked": [*(state.get("asked") or []), payload.id],
-        }
-        if payload.kind != "emergency":
-            out["questions_asked"] = state.get("questions_asked", 0) + 1
-        if answer.other and answer.other.strip():
-            # New words are a new message: fan_out runs, and triage checks them too.
-            out["messages"] = [HumanMessage(content=answer.other.strip())]
-            return out
-        question = Question(
-            id=payload.id, type=payload.type, placement=payload.placement, stem=payload.stem,
-            options=[o.model_dump() for o in payload.options],
-        )
-        picked = [] if answer.skipped else answer.picked
-        changes = answer_changes(
-            question, picked, [n.code for n in sendable_needs(plan)], plan.passed_needs
-        )
-        if payload.kind == "emergency":
-            if changes.urgency == "U-0":
-                plan.danger = True
-                changes.urgency = None
-            elif changes.urgency == "U-X":
-                changes.urgency = None  # a skip: the numbers stay, nothing is written
-        plan = apply_answer(plan, changes, turn)
-        out["care_plan"] = plan.model_dump()
-        return out
-
-    def after_ask(state: AgentState) -> str:
-        return "fan_out" if len(_humans(state)) > state.get("turn", 0) else "search"
-
-    # ---- present ----
-
-    async def _draw(name: str, args: dict[str, Any], config: RunnableConfig) -> list[AnyMessage]:
-        """Draw a card: a UI tool call whose arguments are the card data."""
-        call_id = f"{name}-{uuid.uuid4()}"
-        await adispatch_custom_event(
-            "manually_emit_tool_call", {"id": call_id, "name": name, "args": args}, config=config
-        )
-        return [
-            AIMessage(content="", id=call_id, tool_calls=[{"id": call_id, "name": name, "args": args}]),
-            ToolMessage(content="shown", tool_call_id=call_id, id=f"{call_id}-result"),
-        ]
-
-    async def present(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
-        plan = plan_of(state)
-        turn = state.get("turn", 0)
-        calls = [V2Call.model_validate(c) for c in state.get("v2_calls") or []]
+    async def _present(plan: CarePlan, ids: list[str] | None, found: list[str], calls: list[V2Call],
+                       config: RunnableConfig) -> tuple[list[AnyMessage], list[str]]:
+        """Draw the cards. Every service shown is one V2 sent: an id from nowhere is dropped."""
+        known = {c.id for n in plan.needs for c in n.candidates}
+        dropped = [i for i in ids or [] if i not in known]
         messages: list[AnyMessage] = []
-        if state.get("emergency_card"):
-            messages += await _draw(SHOW_EMERGENCY, state["emergency_card"], config)
-        shown: list[str] = []
-        for code in state.get("to_present") or []:
-            need = plan.need(code)
-            if need is None or need.origin == "v2_inferred" and code != UNKNOWN_NEED:
+        for need in plan.needs:
+            if need.origin == "v2_inferred" and need.code != UNKNOWN_NEED:
+                continue
+            if ids is None:
+                if need.code not in found:
+                    continue
+                resources = need.candidates
+            else:
+                resources = sorted((c for c in need.candidates if c.id in ids), key=lambda c: ids.index(c.id))
+            if not resources:
                 continue
             call = next((c for c in reversed(calls) if c.url == need.v2_url), None)
             total = call.total if call else None
             args = ShowResourcesArgs(
                 need_code=need.code, need_label=need.label, urgency=need.urgency,
                 urgency_label=label_of(need.urgency), query=need.query, v2_url=need.v2_url,
-                total=total, weak_match=bool(call and call.weak_match),
-                resources=need.candidates,
+                total=total, weak_match=bool(call and call.weak_match), resources=resources,
                 ui=resource_carousel(
                     need.code, need.label, need.urgency, label_of(need.urgency), need.query,
-                    total, need.candidates, call.needs if call else [],
+                    total, resources, call.needs if call else [],
                 ),
             )
             messages += await _draw(SHOW_RESOURCES, args.model_dump(), config)
-            shown.append(f"{need.label} ({label_of(need.urgency)}): {len(need.candidates)} services")
-        out: dict[str, Any] = {"to_present": [], "emergency_card": None, "search_error": None}
-        if shown or state.get("replied_turn", 0) != turn or state.get("search_error"):
-            notes = "; ".join(n.text for n in plan.case_notes) or "none"
-            about = ", ".join(
-                c.label + (f" ({c.value})" if c.value else "")
-                for c in [*plan.characteristics, *(b for n in plan.needs for b in n.barriers)]
-            ) or "none"
-            context = "\n".join([
-                f"Needs and results: {'; '.join(shown) or 'no results yet'}",
-                f"About the person: {about}",
-                f"Case notes: {notes}",
-                f"A question card follows your message: {'yes' if state.get('pending_question') else 'no'}",
-                f"Search problem: {state.get('search_error') or 'none'}",
-                f"You already said, at the start of this turn: {state.get('ack_text') or 'nothing'}",
-            ])
-            last = _text(_humans(state)[-1]) if _humans(state) else ""
-            messages.append(await model.reply(context, last, config))
-            out["replied_turn"] = turn
-        out["messages"] = messages
-        return out
+        return messages, dropped
 
-    def after_present(state: AgentState) -> str:
-        return "ask" if state.get("pending_question") else END
+    def _services_text(plan: CarePlan, codes: list[str], total: int | None, weak: bool) -> str:
+        services: dict[str, dict[str, Any]] = {}
+        for code in codes:
+            need = plan.need(code)
+            for c in need.candidates if need else []:
+                services.setdefault(c.id, {
+                    "id": c.id, "name": c.name, "organization": c.organization,
+                    "covers": c.matched_needs, "about": (c.description or "")[:160],
+                })
+        return json.dumps({"total": total, "weak_match": weak, "services": list(services.values())[:12]})
+
+    async def tools(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        plan = plan_of(state)
+        turn = state.get("turn", 0)
+        scratch = list(state.get("scratch") or [])
+        calls_asked = scratch[-1].tool_calls if scratch else []
+        results: dict[str, str] = {}
+        page: list[AnyMessage] = []
+        v2_calls = [V2Call.model_validate(c) for c in state.get("v2_calls") or []]
+        found = list(state.get("found") or [])
+        searches = state.get("searches", 0)
+        questions = state.get("questions", 0)
+        followups = dict(state.get("followups") or {})
+        triaged = state.get("triage_question")
+        hotline_turn = state.get("hotline_turn", -1)
+        presented = False
+
+        def named(*names: str):
+            return [c for c in calls_asked if c["name"] in names]
+
+        # 1. The case first, so the searches use it.
+        for call in named(CASE_TOOL_NAME):
+            try:
+                update = sanitize(CarePlanUpdate.model_validate(call["args"]))
+            except ValidationError as error:
+                results[call["id"]] = f"error: {error.errors()[:3]}"
+                continue
+            plan = apply_update(plan, update, turn)
+            results[call["id"]] = "recorded. Needs: " + (", ".join(
+                f"{n.code} ({n.urgency})" for n in plan.needs if n.origin != "v2_inferred") or "none")
+
+        # 2. Searches, in parallel.
+        jobs: list[tuple[dict[str, Any], list[str], SearchParams]] = []
+        where: dict[str, Any] = {}
+        if plan.place and plan.place.region:
+            where["region"] = tuple(plan.place.region)
+        elif plan.place and plan.place.coords:
+            where["coords"] = plan.place.coords
+        for call in named(SEARCH):
+            if searches >= SEARCH_LIMIT:
+                results[call["id"]] = f"not run: the limit of {SEARCH_LIMIT} searches this turn is reached"
+                continue
+            try:
+                args = SearchArgs.model_validate(call["args"])
+            except ValidationError as error:
+                results[call["id"]] = f"error: {error.errors()[:3]}"
+                continue
+            codes = list(dict.fromkeys(c for c in args.needs if is_need(c) and c != UNKNOWN_NEED))
+            for code in codes:
+                need = plan.need(code)
+                if need is None:
+                    plan.needs.append(PlanNeed(code=code, label=need_label(code), urgency=args.urgency, turn=turn))
+                elif need.origin == "v2_inferred":
+                    need.origin = "model"
+            needs = [n for n in (plan.need(c) for c in codes) if n is not None]
+            urgency = "U-0" if plan.danger else (None if args.urgency == "U-X" else args.urgency)
+            params = SearchParams(
+                query=_query_for(plan, needs, args.query), needs=tuple(codes),
+                passed_needs=tuple(plan.passed_needs), urgency=urgency,  # type: ignore[arg-type]
+                clarify="never", limit=settings.result_limit, **where,
+            )
+            searches += 1
+            jobs.append((call, codes, params))
+
+        async def send(params: SearchParams):
+            try:
+                return await v2.search(params)
+            except V2Error as error:
+                return error
+
+        for (call, codes, params), result in zip(jobs, await asyncio.gather(*(send(p) for _, _, p in jobs))):
+            if isinstance(result, V2Error):
+                v2_calls.append(V2Call(url=result.url, purpose="search", status=result.status,
+                                       urgency=params.urgency, needs=codes, query=params.query, turn=turn))
+                results[call["id"]] = f"error: the search service answered {result.status}"
+                continue
+            response = result.response
+            v2_calls.append(V2Call(url=result.url, purpose="search", urgency=params.urgency,
+                                   needs=codes, query=params.query, total=total_of(response),
+                                   weak_match=response.weak_match, turn=turn))
+            filed = codes
+            if not codes:
+                # Words only: show V2's guesses as badges, and the hits in one group.
+                for guess in response.intent.needs:
+                    if guess.state == "use" and plan.need(guess.value) is None:
+                        plan.needs.append(PlanNeed(
+                            code=guess.value, label=label_of(guess.value), origin="v2_inferred",
+                            turn=turn, intent=IntentEcho(source=guess.source, state=guess.state,
+                                                         confidence=guess.confidence)))
+                filed = []
+                if response.hits:
+                    if plan.need(UNKNOWN_NEED) is None:
+                        plan.needs.append(PlanNeed(code=UNKNOWN_NEED, label=label_of(UNKNOWN_NEED),
+                                                   origin="v2_inferred", turn=turn))
+                    filed = [UNKNOWN_NEED]
+            else:
+                plan.needs = [n for n in plan.needs if n.code != UNKNOWN_NEED]
+            file_results(plan, filed, response, result.url, params.query)
+            found += [c for c in filed if c not in found]
+            results[call["id"]] = _services_text(plan, filed, total_of(response), response.weak_match)
+
+            # V2's emergency question, from any answer: never suppressed, drawn once a turn.
+            question = emergency_question_of(response)
+            if question is None:
+                continue
+            payload = _question_payload(question, result.url)
+            if plan.danger and not payload.options and hotline_turn != turn:
+                # U-0 was sent: V2's hotline-only answer. It closes the question triage drew.
+                card = ShowEmergencyArgs(stem=payload.stem, hotlines=payload.hotlines,
+                                         placement=payload.placement, v2_url=result.url,
+                                         replaces=triaged["id"] if triaged else None)
+                page += await _draw(SHOW_EMERGENCY, card.model_dump(), config)
+                hotline_turn = turn
+            elif not plan.danger and payload.options and triaged is None:
+                page += await _draw(ASK_EMERGENCY, payload.model_dump(), config)
+                triaged = payload.model_dump()
+
+        # 3. Follow-up questions: checked against the library, then drawn without blocking.
+        for call in named(ASK):
+            left = QUESTION_LIMIT - questions
+            if left <= 0:
+                results[call["id"]] = f"not shown: the limit of {QUESTION_LIMIT} questions this turn is reached"
+                continue
+            try:
+                parsed = parse(AskArgs.model_validate(call["args"]).program, max_questions=left)
+            except (ValidationError, FollowUpError) as error:
+                reason = error.errors()[:2] if isinstance(error, ValidationError) else str(error)
+                results[call["id"]] = f"dropped, nothing was shown: {reason}"
+                continue
+            drawn_questions = []
+            for question in parsed.questions:
+                qid = f"fq-{len(followups) + 1}"
+                item = FollowUpQuestion(
+                    id=qid, stem=question.stem, multi=question.multi,
+                    choices=[FollowUpChoice(label=c.label, value=c.value) for c in question.choices],
+                )
+                followups[qid] = item.model_dump()
+                drawn_questions.append(item)
+            args = ShowFollowupsArgs(questions=drawn_questions, ui=write_program(parsed))
+            page += await _draw(SHOW_FOLLOWUPS, args.model_dump(), config)
+            questions += len(drawn_questions)
+            results[call["id"]] = ("shown: " + ", ".join(q.id for q in drawn_questions)
+                                   + ". The answers come back on a later turn.")
+
+        # 4. Present: the cards, then the model's sentences. This ends the turn.
+        for call in named(PRESENT)[:1]:
+            try:
+                args = PresentArgs.model_validate(call["args"])
+            except ValidationError as error:
+                results[call["id"]] = f"error: {error.errors()[:3]}"
+                continue
+            cards, dropped = await _present(plan, args.service_ids, found, v2_calls, config)
+            page += cards
+            page.append(await _say(_safe_message(args.message, FALLBACK_MESSAGE), config))
+            presented = True
+            results[call["id"]] = "presented" + (f"; not from a search, so not shown: {dropped}" if dropped else "")
+
+        for call in calls_asked:
+            scratch.append(ToolMessage(
+                content=results.get(call["id"], f"unknown tool {call['name']}"),
+                tool_call_id=call["id"],
+            ))
+        return {
+            "care_plan": plan.model_dump(),
+            "v2_calls": [c.model_dump() for c in v2_calls],
+            "scratch": scratch,
+            "searches": searches,
+            "questions": questions,
+            "followups": followups,
+            "triage_question": triaged,
+            "hotline_turn": hotline_turn,
+            "found": found,
+            "presented": presented,
+            "messages": page,
+        }
+
+    def after_tools(state: AgentState) -> str:
+        if state.get("presented"):
+            return END
+        if state.get("steps", 0) >= STEP_LIMIT:
+            return "finish"
+        return "agent"
+
+    async def finish(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        """A limit was reached, or the model stopped calling tools: present what was found."""
+        plan = plan_of(state)
+        found = list(state.get("found") or [])
+        calls = [V2Call.model_validate(c) for c in state.get("v2_calls") or []]
+        cards, _ = await _present(plan, None, found, calls, config)
+        text = FALLBACK_MESSAGE if cards else NOTHING_MESSAGE
+        return {"messages": [*cards, await _say(text, config)], "presented": True}
 
     builder = StateGraph(AgentState, output_schema=SharedOutput)
-    builder.add_node("apply_actions", apply_actions)
+    builder.add_node("route", route)
     builder.add_node("fan_out", fan_out)
-    builder.add_node("search", search)
-    builder.add_node("ask", ask)
-    builder.add_node("present", present)
-    builder.add_conditional_edges(START, route, {"apply_actions": "apply_actions", "fan_out": "fan_out", END: END})
-    builder.add_edge("apply_actions", END)
-    builder.add_edge("fan_out", "search")
-    builder.add_conditional_edges("search", after_search, {"ask": "ask", "present": "present"})
-    builder.add_conditional_edges("ask", after_ask, {"fan_out": "fan_out", "search": "search"})
-    builder.add_conditional_edges("present", after_present, {"ask": "ask", END: END})
+    builder.add_node("ack", ack)
+    builder.add_node("triage", triage)
+    builder.add_node("agent", agent)
+    builder.add_node("tools", tools)
+    builder.add_node("finish", finish)
+    builder.add_edge(START, "route")
+    builder.add_conditional_edges("route", after_route, {"fan_out": "fan_out", "agent": "agent", END: END})
+    builder.add_edge("fan_out", "ack")
+    builder.add_edge("fan_out", "triage")
+    builder.add_edge("fan_out", "agent")
+    builder.add_edge("ack", END)
+    builder.add_edge("triage", END)
+    builder.add_conditional_edges("agent", after_agent, {"tools": "tools", "finish": "finish"})
+    builder.add_conditional_edges("tools", after_tools, {"agent": "agent", "finish": "finish", END: END})
+    builder.add_edge("finish", END)
     return builder.compile(checkpointer=checkpointer or MemorySaver())

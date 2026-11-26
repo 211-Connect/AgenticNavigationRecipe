@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CarePlan } from '@care-plan/ui-types';
 
 import { CarePlanContextObject, type CarePlanContext } from '@/lib/care-plan-context';
+import { Hold } from '@/lib/hold';
 
 import { carePlanLibrary } from './library';
 
@@ -27,8 +28,8 @@ const parse = (text: string) => {
 
 function withPlan(plan: CarePlan, overrides: Partial<CarePlanContext> = {}) {
   const value: CarePlanContext = {
-    plan, calls: [], ready: true, running: false, hasMessages: true,
-    act: vi.fn(async () => {}), send: vi.fn(async () => {}), ...overrides,
+    plan, calls: [], ready: true, running: false, hasMessages: true, hold: new Hold(),
+    act: vi.fn(), send: vi.fn(async () => {}), ...overrides,
   };
   const wrapper = ({ children }: { children: ReactNode }) => (
     <CarePlanContextObject.Provider value={value}>{children}</CarePlanContextObject.Provider>

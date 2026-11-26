@@ -4,7 +4,7 @@
     "note": "Hand-built from Norse-API docs/openapi/v2-search.openapi.json and the behaviours seen live on dev on 2026-11-25. Replace with tests/live_smoke.py --record once a dev key is available."
   },
   "request": {
-    "query": "general help",
+    "query": "food assistance",
     "needs": "N-FOD-01",
     "clarify": "never",
     "limit": "10"

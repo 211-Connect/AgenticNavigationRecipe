@@ -7,7 +7,7 @@ import type { Hotline, QuestionOption, ShowEmergencyArgs } from '@care-plan/ui-t
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { useEmergencyHold } from '@/lib/emergency-hold';
+import { useCarePlan } from '@/lib/care-plan-context';
 import { cn } from '@/lib/utils';
 
 /**
@@ -132,9 +132,9 @@ export function EmergencyBox({
 export function EmergencyCard({ args }: { args: Partial<ShowEmergencyArgs> }) {
   const popup = args.placement === 'popup';
   const [open, setOpen] = useState(popup);
-  const hold = useEmergencyHold();
+  const { hold } = useCarePlan();
   useEffect(() => {
-    if (args.replaces) hold.close(args.replaces);
+    if (args.replaces) hold.closeQuestion(args.replaces);
   }, [hold, args.replaces]);
   if (!args.stem) return null;
   return (

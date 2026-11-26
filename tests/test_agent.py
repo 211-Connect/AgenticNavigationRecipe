@@ -6,24 +6,40 @@ from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
-from sune import CarePlanUpdate, GroupQuery, NeedUpdate
-
+from care_plan_api.graph import FALLBACK_MESSAGE, SEARCH_LIMIT, STEP_LIMIT
 from care_plan_api.models import CANNED_ACK
 
-from .support import SCENARIOS, CountingModel, Session, user_text
+from .support import SCENARIOS, Session, call, script, user_text
 
 pytestmark = pytest.mark.usefixtures("v2_mock")
+
+WIC = user_text("wic")
+WIC_SEARCH = call("search_v2", needs=["N-FOD-02"], urgency="U-X", query="WIC office")
+WIC_CASE = call("update_case", needs=[{"code": "N-FOD-02", "urgency": "U-X"}])
 
 
 def params(url: str) -> dict[str, str]:
     return dict(parse_qsl(urlsplit(url).query))
 
 
+async def play(name: str) -> Session:
+    """A whole scenario: its words, then its taps."""
+    s = Session()
+    for turn in SCENARIOS[name]["turns"]:
+        if "taps" not in turn:
+            await s.say(turn["user"])
+        elif all(v.startswith("U-") for v in turn["taps"]):
+            await s.tap_emergency(turn["taps"][0])
+        else:
+            await s.tap_followup(*turn["taps"])
+    return s
+
+
 async def test_needs_that_share_an_urgency_go_in_one_call():
     s = Session()
     await s.say(user_text("veteran"))
     (search,) = s.calls("search")
-    assert params(search["url"]) | {} == {
+    assert params(search["url"]) == {
         "query": "rent assistance job search help veterans",
         "needs": "N-HOU-02,N-WRK-01",
         "urgency": "U-3",
@@ -45,12 +61,11 @@ async def test_a_resource_that_covers_several_needs_is_filed_under_each():
     both = "Veterans Housing and Employment Program"
     assert home.candidates[0].name == both and job.candidates[0].name == both
     assert home.candidates[0].matched_needs == ["N-HOU-02", "N-WRK-01"]
-    # Each need only lists the services that cover it; the server order stays.
     assert "WorkSource Career Center" not in [c.name for c in home.candidates]
     assert "WorkSource Career Center" in [c.name for c in job.candidates]
 
 
-async def test_cards_are_ui_tool_calls_and_the_reply_stays_short():
+async def test_cards_are_ui_tool_calls_and_the_message_stays_short():
     s = Session()
     await s.say(user_text("veteran"))
     cards = s.tool_calls("show_resources")
@@ -62,9 +77,10 @@ async def test_cards_are_ui_tool_calls_and_the_reply_stays_short():
     resource = first["resources"][0]
     assert resource["phone"] and resource["directions_url"].startswith("https://www.google.com/maps/dir/")
     assert resource["attribution"].startswith("Washington 211")
-    # The ack streams first; the reply after the cards does not repeat it.
-    ack, reply = s.replies()
-    assert ack == CANNED_ACK and reply != ack and len(reply.split(".")) <= 4
+    # The ack streams first; present_plan's sentences come after the cards.
+    ack, message = s.replies()
+    assert ack == CANNED_ACK and message.startswith("Thank you for your service")
+    assert s.model.steps == 2  # update_case + search_v2, then present_plan
 
 
 async def test_one_call_per_urgency_level():
@@ -78,18 +94,16 @@ async def test_one_call_per_urgency_level():
     assert {n.code: n.urgency for n in s.plan.needs} == {
         "N-DLC-01": "U-1", "N-FOD-04": "U-1", "N-DLC-04": "U-3",
     }
-    # Stance and characteristics are recorded and shown, but not sent.
     assert s.plan.stance_relationship.code == "S-REL-CHILD"
     assert all(key in ("query", "needs", "urgency", "clarify", "limit", "tenant_id", "locale")
                for c in searches for key in c)
 
 
-async def test_agent_led_mode_sends_clarify_never_and_never_a_taxonomy():
-    for name in ("veteran", "hospital", "dialysis", "wic", "unsafe"):
-        s = Session()
-        await s.say(user_text(name))
-        for call in s.calls():
-            p = params(call["url"])
+async def test_every_call_sends_clarify_never_and_never_a_taxonomy():
+    for name in SCENARIOS:
+        s = await play(name)
+        for c in s.calls():
+            p = params(c["url"])
             assert p.get("clarify") == "never", (name, p)
             assert "taxonomy" not in p and "N-X" not in p.get("needs", "")
 
@@ -97,56 +111,58 @@ async def test_agent_led_mode_sends_clarify_never_and_never_a_taxonomy():
 async def test_the_emergency_question_comes_first_with_v2s_own_hotlines():
     s = Session()
     await s.say(user_text("unsafe"))
-    question = await s.question()
+    names = [c["name"] for c in s.tool_calls()]
+    assert names[0] == "ask_emergency" and "show_resources" in names
+    question = s.tool_calls("ask_emergency")[0]["args"]
     assert (question["kind"], question["placement"]) == ("emergency", "popup")
     assert question["hotlines"] == [
         {"label": "Suicide and Crisis Lifeline", "number": "988"},
         {"label": "Emergency", "number": "911"},
     ]
     assert [o["value"] for o in question["options"]] == ["U-0", "U-1", "U-2"]
-    # It was drawn at once, as ask_emergency; no resource card and no reply came before it.
-    (drawn,) = s.tool_calls()
-    assert drawn["name"] == "ask_emergency" and drawn["args"]["id"] == question["id"]
-    assert s.replies() == [CANNED_ACK]
+    # The agent's own search sent no urgency and drew no second question.
+    assert "urgency" not in params(s.calls("search")[0]["url"])
+    assert len(s.tool_calls("ask_emergency")) == 1
 
 
 async def test_yes_i_am_in_danger_sends_u_0_and_shows_the_hotline_card():
     s = Session()
     await s.say(user_text("unsafe"))
-    await s.answer(picked=["U-0"])
+    asked = s.tool_calls("ask_emergency")[0]["args"]["id"]
+    steps = s.model.steps
+    await s.tap_emergency("U-0")
     assert s.plan.danger is True
     assert params(s.calls("search")[-1]["url"])["urgency"] == "U-0"
     (card,) = s.tool_calls("show_emergency")
     assert [h["number"] for h in card["args"]["hotlines"]] == ["988", "911"]
-    assert card["args"]["placement"] == "popup"
-    # The hotline card is drawn before the resource cards.
+    assert card["args"]["placement"] == "popup" and card["args"]["replaces"] == asked
+    # The hotline card comes before this run's cards.
     names = [c["name"] for c in s.tool_calls()]
-    assert names.index("show_emergency") < names.index("show_resources")
-    assert await s.question() is None
-    assert s.model.reads == 1  # the tap cost no model call
+    assert names.index("show_emergency") < len(names) - 1 - names[::-1].index("show_resources")
+    # A tap is not a message: no ack, no triage.
+    assert len(s.calls("emergency_check")) == 1 and s.model.acks == 1
+    assert s.model.steps == steps + 2
 
 
 async def test_when_the_model_hears_danger_it_sends_u_0_and_shows_hotlines_without_asking():
-    class HearsDanger(CountingModel):
-        async def read(self, transcript, plan, config):
-            update = await super().read(transcript, plan, config)
-            return update.model_copy(update={"immediate_danger": True})
-
-    s = Session(model=HearsDanger())
-    await s.say(user_text("unsafe"))
+    text = user_text("unsafe")
+    model = script(
+        text,
+        [call("update_case", needs=[{"code": "N-SAF-01", "urgency": "U-X"}], immediate_danger=True),
+         call("search_v2", needs=["N-SAF-01"], urgency="U-X", query="domestic violence shelter safety planning")],
+        [call("present_plan", message="Here is help.")],
+    )
+    s = Session(model=model)
+    await s.say(text)
     assert params(s.calls("search")[0]["url"])["urgency"] == "U-0"
-    # The check still asks its question, but U-0 already answers it: V2's hotline-only
-    # card is shown, with V2's own words for it, and nothing blocks the results.
-    assert await s.question() is None
+    # Triage drew its question before the model heard the danger; V2's hotline card closes it.
+    (asked,) = s.tool_calls("ask_emergency")
     (card,) = s.tool_calls("show_emergency")
     assert card["args"]["stem"] == "If you are in danger, call now."
-    assert [h["number"] for h in card["args"]["hotlines"]] == ["988", "911"]
-    # Triage drew its question before read heard the danger; the card closes it.
-    (drawn,) = s.tool_calls("ask_emergency")
-    assert card["args"]["replaces"] == drawn["args"]["id"]
+    assert card["args"]["replaces"] == asked["args"]["id"]
 
 
-async def test_the_emergency_check_sends_the_persons_own_words_once_per_message():
+async def test_triage_sends_the_persons_own_words_once_per_message():
     s = Session()
     text = user_text("dialysis")
     await s.say(text)
@@ -155,55 +171,51 @@ async def test_the_emergency_check_sends_the_persons_own_words_once_per_message(
         "query": text, "clarify": "never", "limit": "1",
         "tenant_id": s.v2.tenant_id, "locale": "en",
     }
-    question = await s.question()
-    assert (question["kind"], question["placement"]) == ("emergency", "before_results")
-    await s.answer(picked=["U-1"])
-    # Answering does not send the words again, and the search already had its urgency.
+    (asked,) = s.tool_calls("ask_emergency")
+    assert asked["args"]["placement"] == "before_results"
+    await s.tap_emergency("U-1")
     assert len(s.calls("emergency_check")) == 1
     assert s.plan.danger is False and s.tool_calls("show_emergency") == []
-    assert [c["args"]["need_code"] for c in s.tool_calls("show_resources")] == ["N-HOU-05"]
-    assert s.model.reads == 1
+    assert "The safety question: No, I am safe, I need help today" in (await s.state())["answers"]
 
 
-async def test_a_skipped_emergency_question_is_not_asked_again_for_the_same_words():
+async def test_a_skipped_emergency_question_costs_no_model_call():
     s = Session()
     await s.say(user_text("unsafe"))
-    await s.answer(skipped=True)
-    assert await s.question() is None
+    steps, calls = s.model.steps, len(s.calls())
+    await s.tap_emergency(None)
+    assert (s.model.steps, len(s.calls())) == (steps, calls)
     assert s.plan.danger is False
-    assert "urgency" not in params(s.calls("search")[-1]["url"])
 
 
-async def test_when_the_model_is_not_confident_only_a_query_goes_and_v2_asks():
+async def test_when_the_model_is_not_confident_it_asks_in_its_own_words():
     s = Session()
     await s.say(user_text("vague"))
-    first = params(s.calls("search")[0]["url"])
-    assert "needs" not in first and "clarify" not in first
-    question = await s.question()
-    assert (question["kind"], question["id"], question["allow_other"]) == ("question", "no_match", True)
-    assert [o["results_count"] for o in question["options"]] == [48, 31, 27]
-    # A weak match is "ask", never "no help exists": nothing was presented as an answer.
-    assert s.tool_calls("show_resources") == []
+    assert s.calls("search") == []
+    (drawn,) = s.tool_calls("show_followups")
+    (question,) = drawn["args"]["questions"]
+    assert question["id"] == "fq-1" and question["stem"] == "What do you need help with most?"
+    assert [c["value"] for c in question["choices"]] == ["food", "housing", "utilities", "job"]
+    # The program the page gets is code's rewrite, with the own-words box.
+    assert drawn["args"]["ui"].startswith("root = FollowUps([q1], w)") and "OwnWords()" in drawn["args"]["ui"]
 
-    await s.answer(picked=["N-FOD-01"])
-    second = params(s.calls("search")[-1]["url"])
-    assert second["needs"] == "N-FOD-01" and second["clarify"] == "never"
-    need = s.plan.need("N-FOD-01")
-    assert need.origin == "answer" and len(need.candidates) == 2
-    # no_match options are guesses: the ones left unpicked are not passed.
-    assert s.plan.passed_needs == []
-    assert s.model.reads == 1
+    await s.tap_followup("food")
+    (search,) = s.calls("search")
+    assert params(search["url"])["needs"] == "N-FOD-01"
+    assert [c["args"]["need_code"] for c in s.tool_calls("show_resources")] == ["N-FOD-01"]
+    # The agent was told the answer, and the tap ran no triage.
+    notes = next(m.content for m in s.model.seen[-1].messages if str(m.content).startswith("[Notes"))
+    assert "What do you need help with most? -> Money for food" in notes
+    assert len(s.calls("emergency_check")) == 1
 
 
-async def test_typed_text_goes_back_to_read_and_is_checked_again():
+async def test_typed_words_are_a_new_message_and_are_checked_again():
     s = Session()
     await s.say(user_text("vague"))
-    await s.answer(other=user_text("unsafe"))
-    assert s.model.reads == 2
+    await s.say(user_text("unsafe"))
     checks = [params(c["url"])["query"] for c in s.calls("emergency_check")]
     assert checks == [user_text("vague"), user_text("unsafe")]
-    question = await s.question()
-    assert question["kind"] == "emergency"
+    assert s.model.acks == 2
 
 
 async def test_add_dismiss_and_remove_cost_no_model_call_and_no_v2_call():
@@ -211,7 +223,7 @@ async def test_add_dismiss_and_remove_cost_no_model_call_and_no_v2_call():
     await s.say(user_text("veteran"))
     home, job = s.plan.needs
     shared, other = home.candidates[0].id, home.candidates[2].id
-    v2_calls, reads, replies = len(s.calls()), s.model.reads, s.model.replies
+    v2_calls, steps, acks = len(s.calls()), s.model.steps, s.model.acks
 
     await s.act(type="add", resource_id=shared, need_code="N-HOU-02")
     assert [r.id for r in s.plan.need("N-HOU-02").resources] == [shared]
@@ -226,10 +238,24 @@ async def test_add_dismiss_and_remove_cost_no_model_call_and_no_v2_call():
 
     await s.act(type="remove", resource_id=shared, need_code="N-WRK-01")
     assert s.plan.need("N-WRK-01").resources == []
-    assert [r.id for r in s.plan.need("N-HOU-02").resources] == [shared]
 
-    assert (len(s.calls()), s.model.reads, s.model.replies) == (v2_calls, reads, replies)
+    assert (len(s.calls()), s.model.steps, s.model.acks) == (v2_calls, steps, acks)
     assert s.result["actions"] == []
+
+
+async def test_held_card_taps_and_answers_go_in_one_run():
+    s = Session()
+    await s.say(user_text("vague"))
+    await s.tap_followup("food")
+    first = s.plan.need("N-FOD-01").candidates[0].id
+    # During that run the person added a card and answered again: one input, both applied.
+    s.model._turns["taps:food"]["steps"][1][0]["args"]["service_ids"] = []
+    await s.tap(
+        {"kind": "followup", "question_id": "fq-1", "picked": ["food"]},
+        actions=[{"type": "add", "resource_id": first, "need_code": "N-FOD-01"}],
+    )
+    assert [r.id for r in s.plan.need("N-FOD-01").resources] == [first]
+    assert s.result["taps"] == [] and s.result["actions"] == []
 
 
 async def test_a_dismissed_resource_stays_hidden_from_later_results():
@@ -241,37 +267,91 @@ async def test_a_dismissed_resource_stays_hidden_from_later_results():
     assert gone not in [c.id for n in s.plan.needs for c in n.candidates]
 
 
-# ---- no case-note text reaches a search query ----
+# ---- what code checks, whatever the model sends ----
+
+
+async def test_a_service_id_that_no_search_returned_is_never_shown():
+    model = script(WIC, [WIC_CASE, WIC_SEARCH],
+                   [call("present_plan", message="Here.", service_ids=["made-up-1", "fixture-wic-2"])])
+    s = Session(model=model)
+    await s.say(WIC)
+    shown = [r["id"] for c in s.tool_calls("show_resources") for r in c["args"]["resources"]]
+    known = [c.id for c in s.plan.need("N-FOD-02").candidates]
+    assert "made-up-1" not in shown and set(shown) <= set(known)
+    result = (await s.state())["scratch"][-1].content
+    assert "made-up-1" in result
+
+
+async def test_follow_ups_outside_the_library_or_the_rules_are_dropped():
+    bad = [
+        'root = FollowUps([Question("Are you in danger right now?", [Choice("Yes", "y"), Choice("No", "n")], false)])',
+        'root = FollowUps([Question("Want me to call 211 for you?", [Choice("Yes", "y"), Choice("No", "n")], false)])',
+        'root = FollowUps([Question("What is your immigration status?", [Choice("A", "a"), Choice("B", "b")], false)])',
+        'root = Card("Pick one")',
+        'root = FollowUps([q1])\nq1 = Question("Only one?", [Choice("A", "a")], false)',
+    ]
+    model = script(WIC, [call("ask_followups", program=p) for p in bad], [call("present_plan", message="Ok.")])
+    s = Session(model=model)
+    await s.say(WIC)
+    assert s.tool_calls("show_followups") == []
+    results = [m.content for m in (await s.state())["scratch"] if m.type == "tool"]
+    assert len(results) == len(bad) + 1 and all(r.startswith("dropped") for r in results[: len(bad)])
+
+
+async def test_at_most_three_follow_up_questions_per_turn():
+    three = "\n".join([
+        "root = FollowUps([q1, q2, q3], w)",
+        *[f'q{i} = Question("Question {"abc"[i - 1]}?", [Choice("Yes", "y"), Choice("No", "n")], false)' for i in (1, 2, 3)],
+        "w = OwnWords()",
+    ])
+    model = script(WIC, [call("ask_followups", program=three)], [call("ask_followups", program=three)],
+                   [call("present_plan", message="Ok.", service_ids=[])])
+    s = Session(model=model)
+    await s.say(WIC)
+    (drawn,) = s.tool_calls("show_followups")
+    assert len(drawn["args"]["questions"]) == 3
+
+
+async def test_at_most_four_searches_and_six_steps_then_code_presents():
+    model = script(WIC, *[[WIC_CASE, WIC_SEARCH, WIC_SEARCH]] * 10)  # never presents
+    s = Session(model=model)
+    await s.say(WIC)
+    assert len(s.calls("search")) == SEARCH_LIMIT
+    assert s.model.steps == STEP_LIMIT
+    # The limit reached, code presents what it has, with its own words.
+    assert [c["args"]["need_code"] for c in s.tool_calls("show_resources")] == ["N-FOD-02"]
+    assert s.replies()[-1] == FALLBACK_MESSAGE
+
+
+async def test_a_message_with_a_phone_number_is_replaced():
+    model = script(WIC, [WIC_CASE, WIC_SEARCH], [call("present_plan", message="Call 555-0100 now.")])
+    s = Session(model=model)
+    await s.say(WIC)
+    assert s.replies()[-1] == FALLBACK_MESSAGE
 
 
 async def test_no_case_note_text_reaches_any_search_query():
     for name, scenario in SCENARIOS.items():
-        s = Session()
+        s = await play(name)
         text = scenario["turns"][0]["user"]
-        await s.say(text)
-        for answer in scenario["answers"]:
-            await s.answer(**answer)
         notes = [n.text.lower() for n in s.plan.case_notes]
-        for call in s.calls("search"):
-            query = params(call["url"]).get("query", "").lower()
+        for c in s.calls("search"):
+            query = params(c["url"]).get("query", "").lower()
             assert query != text.lower(), name
             assert len(query.split()) <= 8, (name, query)
             for note in notes:
                 assert note not in query, (name, note, query)
-        # The one call that carries the person's words is the emergency check.
+        # The one call that carries the person's words is triage.
         assert [params(c["url"])["query"] for c in s.calls("emergency_check")] == [text]
 
 
 async def test_a_model_that_writes_a_case_note_into_the_query_is_overruled(v2_mock, fixtures):
-    class Leaky(CountingModel):
-        async def read(self, transcript, plan, config):
-            self.reads += 1
-            return CarePlanUpdate(
-                needs=[NeedUpdate(code="N-FOD-02")],
-                case_notes=["Lost her job at the cannery last month"],
-                search_queries=[GroupQuery(urgency="U-X", query="lost her job at the cannery")],
-            )
-
+    model = script(
+        WIC,
+        [call("update_case", needs=[{"code": "N-FOD-02"}], case_notes=["Lost her job at the cannery last month"]),
+         call("search_v2", needs=["N-FOD-02"], query="lost her job at the cannery")],
+        [call("present_plan", message="Here.")],
+    )
     fixtures = dict(fixtures)
     fixtures["leaky"] = {
         "request": {"query": "Food Stamps and WIC", "needs": "N-FOD-02", "clarify": "never", "limit": "10"},
@@ -282,14 +362,8 @@ async def test_a_model_that_writes_a_case_note_into_the_query_is_overruled(v2_mo
 
     v2_mock.routes.clear()
     v2_mock.route(host="v2.test").mock(side_effect=replay(fixtures, strict=True))
-    s = Session(model=Leaky())
-    await s.say(user_text("wic"))
+    s = Session(model=model)
+    await s.say(WIC)
     (search,) = s.calls("search")
     assert params(search["url"])["query"] == "Food Stamps and WIC"
     assert "cannery" not in search["url"]
-
-
-async def test_at_most_three_questions_per_person(v2_mock, fixtures):
-    s = Session(question_limit=0)
-    await s.say(user_text("vague"))
-    assert await s.question() is None

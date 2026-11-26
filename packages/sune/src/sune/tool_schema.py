@@ -14,6 +14,8 @@ from pydantic import BaseModel, Field
 from .vocabulary import UNKNOWN_NEED, Urgency, codes_of, is_need, need_codes, vocabulary
 
 TOOL_NAME = "update_care_plan"
+#: The agent loop's version: the same fields, no search queries (searches are their own tool).
+CASE_TOOL_NAME = "update_case"
 AccessWord = Literal["delivery", "evening", "weekend", "mobile"]
 
 
@@ -89,6 +91,28 @@ def care_plan_tool() -> dict[str, Any]:
             "name": TOOL_NAME,
             "description": "Record what the conversation says, as SUNE codes and case notes.",
             "parameters": care_plan_schema(),
+        },
+    }
+
+
+def case_schema() -> dict[str, Any]:
+    """`care_plan_schema` without `search_queries`, for an agent that searches with a tool."""
+    schema = care_plan_schema()
+    schema["properties"].pop("search_queries", None)
+    schema["description"] = (
+        "What the conversation says, as SUNE codes and case notes. Send the full picture each time."
+    )
+    return schema
+
+
+def case_tool() -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": CASE_TOOL_NAME,
+            "description": "Record the case: needs, urgency per need, characteristics, barriers, "
+            "case notes, place. Send the full picture each time.",
+            "parameters": case_schema(),
         },
     }
 

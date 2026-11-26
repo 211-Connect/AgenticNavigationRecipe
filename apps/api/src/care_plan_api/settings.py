@@ -25,11 +25,11 @@ class Settings(BaseSettings):
 
     #: Scripted model and recorded V2 answers: the whole demo with no keys.
     demo_offline: bool = False
-    #: Offline only: how long the scripted reply takes. A streamed reply takes seconds, and
-    #: cards appear while it is still coming; the browser tests set this to be like that.
+    #: Offline only: how long the scripted present_plan step takes. A real step takes
+    #: seconds, so taps land while a run is going; the browser tests set this to be like that.
     offline_reply_delay_ms: int = 0
-    #: Offline only: how long the scripted read takes. A real read takes seconds, and the
-    #: ack and the emergency question come before it ends.
+    #: Offline only: how long the scripted agent's first step takes. A real one takes
+    #: seconds, and the ack and the emergency question come before it ends.
     offline_read_delay_ms: int = 0
     result_limit: int = 10
     #: Questions per person, not counting the emergency question. Matches Norse's guide.

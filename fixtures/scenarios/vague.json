@@ -1,26 +1,70 @@
 {
   "id": "vague",
   "title": "Not sure what to ask for",
-  "proves": "When the model is not confident, only a query goes and V2 asks.",
+  "proves": "When the model is not confident, it asks in its own words; a tap refines the plan with no new words.",
   "turns": [
     {
       "user": "Things have been really hard lately and I need some help",
-      "read": {
-        "search_queries": [
+      "steps": [
+        [
           {
-            "urgency": "U-X",
-            "query": "general help"
+            "name": "update_case",
+            "args": {}
+          },
+          {
+            "name": "ask_followups",
+            "args": {
+              "program": "root = FollowUps([q1], w)\nq1 = Question(\"What do you need help with most?\", [c1, c2, c3, c4], false)\nc1 = Choice(\"Money for food\", \"food\")\nc2 = Choice(\"Rent or housing\", \"housing\")\nc3 = Choice(\"Bills like power or water\", \"utilities\")\nc4 = Choice(\"A job\", \"job\")\nw = OwnWords()"
+            }
+          }
+        ],
+        [
+          {
+            "name": "present_plan",
+            "args": {
+              "message": "I want to find the right help for you. Tap what fits best, or say it in your own words.",
+              "service_ids": []
+            }
           }
         ]
-      },
-      "reply": "I hear you. Here is where to start with what you picked."
-    }
-  ],
-  "answers": [
+      ]
+    },
     {
-      "picked": [
-        "N-FOD-01",
-        "N-FOD"
+      "taps": [
+        "food"
+      ],
+      "steps": [
+        [
+          {
+            "name": "update_case",
+            "args": {
+              "needs": [
+                {
+                  "code": "N-FOD-01",
+                  "urgency": "U-X"
+                }
+              ]
+            }
+          },
+          {
+            "name": "search_v2",
+            "args": {
+              "needs": [
+                "N-FOD-01"
+              ],
+              "urgency": "U-X",
+              "query": "food assistance"
+            }
+          }
+        ],
+        [
+          {
+            "name": "present_plan",
+            "args": {
+              "message": "I hear you. Here is where to start with what you picked."
+            }
+          }
+        ]
       ]
     }
   ]

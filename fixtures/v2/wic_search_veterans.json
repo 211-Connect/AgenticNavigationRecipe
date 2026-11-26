@@ -4,7 +4,9 @@
     "note": "Hand-built from Norse-API docs/openapi/v2-search.openapi.json and the behaviours seen live on dev on 2026-11-25. Replace with tests/live_smoke.py --record once a dev key is available."
   },
   "request": {
-    "query": "WIC office",
+    "query": "WIC office veterans",
+    "needs": "N-FOD-02",
+    "clarify": "never",
     "limit": "10"
   },
   "status": 200,
@@ -89,7 +91,10 @@
               "priority": 0,
               "pinned": false,
               "attribution": "Washington 211 (synthetic fixture)"
-            }
+            },
+            "matched_needs": [
+              "N-FOD-02"
+            ]
           },
           {
             "_index": "hybrid_search_resources_fixture",
@@ -155,7 +160,10 @@
               "priority": 0,
               "pinned": false,
               "attribution": "Washington 211 (synthetic fixture)"
-            }
+            },
+            "matched_needs": [
+              "N-FOD-02"
+            ]
           },
           {
             "_index": "hybrid_search_resources_fixture",
@@ -221,7 +229,10 @@
               "priority": 0,
               "pinned": false,
               "attribution": "Washington 211 (synthetic fixture)"
-            }
+            },
+            "matched_needs": [
+              "N-FOD-02"
+            ]
           },
           {
             "_index": "hybrid_search_resources_fixture",
@@ -287,7 +298,8 @@
               "priority": 0,
               "pinned": false,
               "attribution": "Washington 211 (synthetic fixture)"
-            }
+            },
+            "matched_needs": []
           }
         ]
       }
@@ -299,15 +311,8 @@
       "needs": [
         {
           "value": "N-FOD-02",
-          "source": "inferred",
-          "state": "use",
-          "confidence": 0.86
-        },
-        {
-          "value": "N-HLT-06",
-          "source": "inferred",
-          "state": "ask",
-          "confidence": 0.41
+          "source": "caller",
+          "state": "use"
         }
       ],
       "urgency": {
@@ -318,25 +323,7 @@
     },
     "clarification": {
       "rules_version": "fixture-rule-v1",
-      "questions": [
-        {
-          "id": "narrow:N-FOD",
-          "type": "need",
-          "placement": "with_results",
-          "stem": "Does this also fit?",
-          "options": [
-            {
-              "label": "Special Food or Baby Formula",
-              "parameter": "needs",
-              "value": "N-FOD-03",
-              "results_count": 4
-            }
-          ],
-          "multi_select": false,
-          "allow_other": true,
-          "none_of_these": true
-        }
-      ]
+      "questions": []
     },
     "model_version": "fixture-model",
     "rules_version": "fixture-rule-v1"

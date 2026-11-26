@@ -1,8 +1,8 @@
 """The OpenRouter model, against a mocked OpenRouter. No key and no network.
 
 This pins what a first live run depends on: every request carries the data-collection and
-latency preferences and the thread as session_id, the Read step sends the needs tool and
-stays out of the AG-UI stream, and the ack and the reply stream as text.
+latency preferences, the cache marker and the thread as session_id; the agent's steps send
+the four tools with tool_choice required and stay out of the AG-UI stream; the ack streams.
 """
 
 from __future__ import annotations
@@ -21,28 +21,23 @@ from care_plan_api.settings import Settings
 from v2_client import V2Client
 
 from .support import BASE_URL, TENANT, user_text
-from .test_agui import Wire, types
+from .test_agui import Wire
 
 UPDATE = {
     "needs": [{"code": "N-FOD-02", "urgency": "U-X"}, {"code": "N-MADE-UP", "urgency": "U-1"}],
-    "search_queries": [{"urgency": "U-X", "query": "WIC office"}],
     "stance_direction": "S-DIR-SEEK",
 }
-REPLY = ["Here are ", "WIC offices ", "near you."]
+SEARCH = {"needs": ["N-FOD-02"], "urgency": "U-X", "query": "WIC office"}
+MESSAGE = "Here are WIC offices near you."
 ACK = ["I hear you. ", "I am looking for a WIC office now."]
 PROVIDER = {"data_collection": "deny", "preferred_max_latency": {"p90": 2.5}}
 
 
-def by_kind(requests: list[dict]) -> dict[str, dict]:
-    """The three calls of a turn, by what they are for. Ack and read run at once."""
-    kinds = {}
+def by_kind(requests: list[dict]) -> dict[str, list[dict]]:
+    """The calls of a turn, by what they are for. The ack and the first step run at once."""
+    kinds: dict[str, list[dict]] = {"ack": [], "agent": []}
     for body in requests:
-        if body.get("tools"):
-            kinds["read"] = body
-        elif body["messages"][0]["content"] == ACK_PROMPT:
-            kinds["ack"] = body
-        else:
-            kinds["reply"] = body
+        kinds["agent" if body.get("tools") else "ack"].append(body)
     return kinds
 
 
@@ -56,13 +51,19 @@ def openrouter(request: httpx.Request) -> httpx.Response:
     openrouter.requests.append(body)
     base = {"id": "gen-1", "object": "chat.completion", "created": 1, "model": body["model"]}
     if body.get("tools"):
+        step = sum(1 for m in body["messages"] if m["role"] == "tool")
+        calls = (
+            [("update_case", UPDATE), ("search_v2", SEARCH)] if step == 0
+            else [("present_plan", {"message": MESSAGE})]
+        )
         message = {
             "role": "assistant",
             "content": None,
-            "tool_calls": [{
-                "id": "call_1", "type": "function",
-                "function": {"name": "update_care_plan", "arguments": json.dumps(UPDATE)},
-            }],
+            "tool_calls": [
+                {"id": f"call_{step}_{i}", "type": "function",
+                 "function": {"name": name, "arguments": json.dumps(args)}}
+                for i, (name, args) in enumerate(calls)
+            ],
         }
         return httpx.Response(200, json={
             **base, "choices": [{"index": 0, "message": message, "finish_reason": "tool_calls"}],
@@ -70,8 +71,8 @@ def openrouter(request: httpx.Request) -> httpx.Response:
         })
     chunk = {**base, "object": "chat.completion.chunk"}
     chunks = [{**chunk, "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}}]}]
-    parts = ACK if body["messages"][0]["content"] == ACK_PROMPT else REPLY
-    chunks += [{**chunk, "choices": [{"index": 0, "delta": {"content": part}}]} for part in parts]
+    assert body["messages"][0]["content"] == ACK_PROMPT
+    chunks += [{**chunk, "choices": [{"index": 0, "delta": {"content": part}}]} for part in ACK]
     chunks += [{**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}]
     return httpx.Response(200, content=_sse(chunks), headers={"content-type": "text/event-stream"})
 
@@ -104,47 +105,48 @@ def test_a_missing_key_fails_at_start_with_a_clear_message():
         OpenRouterModel(Settings(_env_file=None, openrouter_api_key=""))
 
 
-async def test_the_read_step_sends_the_needs_tool_and_denies_data_collection(wire):
+async def test_every_call_carries_the_routing_fields_and_the_agent_sends_its_tools(wire):
     await wire.run(user_text("wic"))
-    assert len(openrouter.requests) == 3
     calls = by_kind(openrouter.requests)
-    read = calls["read"]
-    assert read["tools"][0]["function"]["name"] == "update_care_plan"
-    assert read["tool_choice"]["function"]["name"] == "update_care_plan"
-    for body in calls.values():
+    assert (len(calls["ack"]), len(calls["agent"])) == (1, 2)
+    for body in openrouter.requests:
         # The same model name and session on every call keeps the provider's cache warm.
         assert body["model"] == "test/model"
         assert body["provider"] == PROVIDER
         assert body["session_id"] == wire.thread
         assert body["cache_control"] == {"type": "ephemeral"}
         assert "order" not in body["provider"]
-    # The vocabulary is in the prompt, and the tool closes the need code to the pinned list.
-    assert "N-FOD-02: Food Stamps and WIC" in read["messages"][0]["content"]
-    codes = read["tools"][0]["function"]["parameters"]["$defs"]["NeedUpdate"]["properties"]["code"]["enum"]
-    assert len(codes) == 90
+    first = calls["agent"][0]
+    names = [t["function"]["name"] for t in first["tools"]]
+    assert names == ["update_case", "search_v2", "ask_followups", "present_plan"]
+    assert first["tool_choice"] == "required"
+    # The vocabulary is in the fixed prompt, and the case tool closes need codes to the list.
+    assert "N-FOD-02: Food Stamps and WIC" in first["messages"][0]["content"]
+    assert "search_queries" not in first["tools"][0]["function"]["parameters"]["properties"]
+    # The second step sees the first step's tool calls and their results.
+    second = calls["agent"][1]
+    assert [m["role"] for m in second["messages"]][-3:] == ["assistant", "tool", "tool"]
+    assert second["messages"][0]["content"] == first["messages"][0]["content"]
     # A code the model made up is dropped before it can reach V2.
     assert [n["code"] for n in wire.state["care_plan"]["needs"]] == ["N-FOD-02"]
 
 
-async def test_the_read_step_stays_out_of_the_stream_and_the_reply_streams(wire):
+async def test_the_agent_stays_out_of_the_stream_and_the_ack_streams(wire):
     events = await wire.run(user_text("wic"))
     tools = [e["tool_call_name"] for e in events if e["type"] == "TOOL_CALL_START"]
-    assert tools == ["show_resources"], "the update_care_plan call must not be drawn"
+    assert tools == ["show_resources"], "the agent's own tool calls must not be drawn"
     deltas = [e["delta"] for e in events if e["type"] == "TEXT_MESSAGE_CONTENT"]
-    assert deltas == ACK + REPLY
-    assert types(events).count("TEXT_MESSAGE_START") == 2
+    assert deltas == [*ACK, MESSAGE]
     calls = by_kind(openrouter.requests)
-    # The ack is capped, and gets only the person's words.
-    assert calls["ack"]["max_tokens"] == ACK_MAX_TOKENS and calls["ack"]["stream"] is True
-    # A reasoning model would spend the cap thinking and write nothing.
-    assert calls["ack"]["reasoning"] == {"enabled": False}
-    assert "reasoning" not in calls["read"] and "reasoning" not in calls["reply"]
-    assert calls["ack"]["messages"][1]["content"] == user_text("wic")
-    # The reply prompt gets what was found and what the ack said, never the hotlines or the key.
-    reply = calls["reply"]
-    assert "Food Stamps and WIC" in reply["messages"][0]["content"]
-    assert "".join(ACK) in reply["messages"][0]["content"]
+    ack = calls["ack"][0]
+    # The ack is capped, has reasoning off, and gets only the person's words.
+    assert ack["max_tokens"] == ACK_MAX_TOKENS and ack["stream"] is True
+    assert ack["reasoning"] == {"enabled": False}
+    assert ack["messages"][1]["content"] == user_text("wic")
+    assert all("reasoning" not in body for body in calls["agent"])
+    # The second step's notes carry what the ack said, so the message does not repeat it.
+    notes = calls["agent"][1]["messages"][-4]["content"]
+    assert notes.startswith("[Notes") and "".join(ACK) in notes
     assert "sk-or-test" not in json.dumps(events, default=str)
-    # The messages the page keeps hold the cards and one reply.
     roles = [m.role for m in wire.messages]
-    assert roles.count("assistant") == 3 and roles[-1] == "assistant"
+    assert roles[-1] == "assistant"

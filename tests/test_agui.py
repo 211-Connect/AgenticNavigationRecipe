@@ -24,7 +24,7 @@ from .support import BASE_URL, TENANT, CountingModel, user_text
 
 pytestmark = pytest.mark.usefixtures("v2_mock")
 
-SHARED_KEYS = {"messages", "tools", "care_plan", "actions", "v2_calls"}
+SHARED_KEYS = {"messages", "tools", "care_plan", "actions", "taps", "v2_calls"}
 
 
 class Wire:
@@ -39,16 +39,12 @@ class Wire:
         self.messages: list[Any] = []
         self.state: dict[str, Any] = {}
 
-    async def run(
-        self, text: str | None = None, state: dict | None = None, resume: Any = None,
-        on_event: Any = None,
-    ):
+    async def run(self, text: str | None = None, state: dict | None = None, on_event: Any = None):
         if text:
             self.messages.append(UserMessage(id=str(uuid.uuid4()), role="user", content=text))
-        forwarded = {"command": {"resume": json.dumps(resume)}} if resume is not None else {}
         run_input = RunAgentInput(
             thread_id=self.thread, run_id=str(uuid.uuid4()), messages=self.messages, tools=[],
-            context=[], state={**self.state, **(state or {})}, forwarded_props=forwarded,
+            context=[], state={**self.state, **(state or {})}, forwarded_props={},
         )
         events = []
         async for event in self.agent.clone().run(run_input):
@@ -99,31 +95,28 @@ async def test_state_snapshots_carry_the_shared_state_and_no_bookkeeping():
     assert "test-key" not in json.dumps([e for e in events if e["type"] != "RAW"], default=str)
 
 
-async def test_a_question_is_an_interrupt_and_the_answer_resumes_the_run():
+async def test_an_answer_is_a_held_tap_sent_as_the_next_runs_input():
     wire = Wire()
     events = await wire.run(user_text("unsafe"))
-    (interrupt,) = [e for e in events if e["type"] == "CUSTOM" and e["name"] == "on_interrupt"]
-    question = interrupt["value"] if isinstance(interrupt["value"], dict) else json.loads(interrupt["value"])
-    assert (question["kind"], question["placement"]) == ("emergency", "popup")
-    assert [h["number"] for h in question["hotlines"]] == ["988", "911"]
-    # The question was drawn before the interrupt, as ask_emergency, with the same id.
-    drawn = [e for e in events if e["type"] == "TOOL_CALL_START"]
-    assert [e["tool_call_name"] for e in drawn] == ["ask_emergency"]
-    assert types(events).index("TOOL_CALL_START") < events.index(interrupt)
+    starts = [e["tool_call_name"] for e in events if e["type"] == "TOOL_CALL_START"]
+    assert starts[0] == "ask_emergency" and "show_resources" in starts
+    # No interrupt: the run ends, and the question stays on the page.
+    assert not [e for e in events if e["type"] == "CUSTOM" and e["name"] == "on_interrupt"]
     assert types(events)[-1] == "RUN_FINISHED"
+    question = json.loads(next(e["delta"] for e in events if e["type"] == "TOOL_CALL_ARGS"))
 
-    resumed = await wire.run(resume={"picked": ["U-0"]})
-    names = [e["tool_call_name"] for e in resumed if e["type"] == "TOOL_CALL_START"]
+    tapped = await wire.run(state={"taps": [{"kind": "emergency", "question_id": question["id"], "picked": ["U-0"]}]})
+    names = [e["tool_call_name"] for e in tapped if e["type"] == "TOOL_CALL_START"]
     assert names == ["show_emergency", "show_resources"]
-    assert wire.state["care_plan"]["danger"] is True
-    assert wire.model.reads == 1
+    assert wire.state["care_plan"]["danger"] is True and wire.state["taps"] == []
+    assert wire.model.acks == 1  # a tap is not a message
 
 
 async def test_a_tap_is_a_state_write_then_a_run_with_no_model_and_no_v2_call():
     wire = Wire()
     await wire.run(user_text("veteran"))
     resource = wire.state["care_plan"]["needs"][0]["candidates"][0]["id"]
-    calls, reads = len(wire.state["v2_calls"]), wire.model.reads
+    calls, steps = len(wire.state["v2_calls"]), wire.model.steps
     events = await wire.run(
         state={"actions": [{"type": "add", "resource_id": resource, "need_code": "N-HOU-02"}]}
     )
@@ -133,7 +126,7 @@ async def test_a_tap_is_a_state_write_then_a_run_with_no_model_and_no_v2_call():
     plan = wire.state["care_plan"]
     assert [r["id"] for r in plan["needs"][0]["resources"]] == [resource]
     assert wire.state["actions"] == []
-    assert (len(wire.state["v2_calls"]), wire.model.reads) == (calls, reads)
+    assert (len(wire.state["v2_calls"]), wire.model.steps) == (calls, steps)
     # The conversation is still there for the next turn.
     roles = [m.role for m in wire.messages]
     assert roles.count("user") == 1 and "assistant" in roles

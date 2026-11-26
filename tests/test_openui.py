@@ -92,3 +92,19 @@ async def test_the_golden_files_are_what_the_agent_writes():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
         assert path.read_text(encoding="utf-8") == text, f"{path.name} is stale: UPDATE_GOLDEN=1"
+
+
+def test_the_follow_up_program_is_rewritten_by_code_and_matches_the_golden_file():
+    """The page parses fixtures/openui/followups.openui with its follow-up library."""
+    from care_plan_api.followups import parse, write_program
+    from care_plan_api.models import UNSURE_STEPS
+
+    program = write_program(parse(UNSURE_STEPS[0][0]["args"]["program"]))
+    path = GOLDEN / "followups.openui"
+    if os.environ.get("UPDATE_GOLDEN"):
+        path.write_text(program + "\n", encoding="utf-8")
+    assert program == path.read_text(encoding="utf-8").rstrip("\n")
+    # Text the model writes cannot become a statement of its own.
+    hostile = 'root = FollowUps([q1], w)\nq1 = Question("Pick \\"one\\"\\nroot = X()", [Choice("A", "a"), Choice("B", "b")], false)\nw = OwnWords()'
+    lines = write_program(parse(hostile)).split("\n")
+    assert all(line.split(" = ")[0] in ("root", "q1", "c1_1", "c1_2", "w") for line in lines)

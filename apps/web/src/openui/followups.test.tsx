@@ -1,0 +1,63 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { createParser } from '@openuidev/react-lang';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { CarePlanContextObject, type CarePlanContext } from '@/lib/care-plan-context';
+import { Hold } from '@/lib/hold';
+
+import { FollowUpResults, followUpLibrary } from './followups';
+
+afterEach(cleanup);
+
+const program = readFileSync(path.resolve(__dirname, '../../../../fixtures/openui/followups.openui'), 'utf8');
+const questions = [{
+  id: 'fq-1', stem: 'What do you need help with most?', multi: false,
+  choices: [{ label: 'Money for food', value: 'food' }],
+}];
+
+function withHold(running = false) {
+  const hold = new Hold();
+  const value: CarePlanContext = {
+    plan: { needs: [] }, calls: [], ready: true, running, hasMessages: true, hold,
+    act: vi.fn(), send: vi.fn(async () => {}),
+  };
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <CarePlanContextObject.Provider value={value}>{children}</CarePlanContextObject.Provider>
+  );
+  return { hold, wrapper };
+}
+
+describe('follow-up questions, as the agent rewrites them', () => {
+  it('parses the golden program with the follow-up library', () => {
+    const result = createParser(followUpLibrary.toJSONSchema()).parse(program);
+    expect(result.meta.errors).toEqual([]);
+    expect(result.meta.unresolved).toEqual([]);
+    const root = result.root as unknown as { typeName: string; props: { questions: { props: { stem: string; options: unknown[] } }[] } };
+    expect(root.typeName).toBe('FollowUps');
+    expect(root.props.questions[0].props.stem).toBe('What do you need help with most?');
+    expect(root.props.questions[0].props.options).toHaveLength(4);
+  });
+
+  it('holds a tap under the question id, and one question answered is ready to send', () => {
+    const { hold, wrapper } = withHold(true);
+    render(<FollowUpResults callId="call-1" args={{ ui: program, questions }} />, { wrapper });
+    fireEvent.click(screen.getByRole('button', { name: 'Money for food' }));
+    expect(hold.status('fq-1')).toBe('held');
+    expect(screen.getByRole('button', { name: 'Money for food' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('followups-status').textContent).toContain('when I finish');
+    expect(hold.take()?.taps).toEqual([{ kind: 'followup', question_id: 'fq-1', picked: ['food'] }]);
+  });
+
+  it('own words become a held message', () => {
+    const { hold, wrapper } = withHold();
+    render(<FollowUpResults callId="call-1" args={{ ui: program, questions }} />, { wrapper });
+    fireEvent.change(screen.getByLabelText('In your own words'), { target: { value: 'my heat is off' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(hold.take()?.message).toBe('my heat is off');
+  });
+});

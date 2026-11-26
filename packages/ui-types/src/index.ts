@@ -7,11 +7,12 @@
  */
 export interface UiContract {
   action: Action;
-  answer: QuestionAnswer;
-  question: QuestionPayload;
+  ask_emergency: QuestionPayload;
   show_emergency: ShowEmergencyArgs;
+  show_followups: ShowFollowupsArgs;
   show_resources: ShowResourcesArgs;
   state: SharedState;
+  tap: Tap;
 }
 /**
  * A tap on a card. Applied by a reducer node: no LLM call, no V2 call.
@@ -25,18 +26,7 @@ export interface Action {
   type: 'add' | 'dismiss' | 'remove';
 }
 /**
- * The resume value of an interrupt. A tap is applied as it is, with no LLM call.
- *
- * This interface was referenced by `UiContract`'s JSON-Schema
- * via the `definition` "QuestionAnswer".
- */
-export interface QuestionAnswer {
-  other?: string | null;
-  picked?: string[];
-  skipped?: boolean;
-}
-/**
- * A question from V2, relayed. The stem, options and hotlines are V2's own.
+ * V2's emergency question (the `ask_emergency` card). Stem, options and hotlines are V2's own.
  *
  * This interface was referenced by `UiContract`'s JSON-Schema
  * via the `definition` "QuestionPayload".
@@ -87,6 +77,34 @@ export interface ShowEmergencyArgs {
   v2_url?: string | null;
 }
 /**
+ * Follow-up questions. The model wrote them; code checked them against the library.
+ *
+ * This interface was referenced by `UiContract`'s JSON-Schema
+ * via the `definition` "ShowFollowupsArgs".
+ */
+export interface ShowFollowupsArgs {
+  questions?: FollowUpQuestion[];
+  ui?: string;
+}
+/**
+ * This interface was referenced by `UiContract`'s JSON-Schema
+ * via the `definition` "FollowUpQuestion".
+ */
+export interface FollowUpQuestion {
+  choices?: FollowUpChoice[];
+  id: string;
+  multi?: boolean;
+  stem: string;
+}
+/**
+ * This interface was referenced by `UiContract`'s JSON-Schema
+ * via the `definition` "FollowUpChoice".
+ */
+export interface FollowUpChoice {
+  label: string;
+  value: string;
+}
+/**
  * One group of resource cards: the candidates for one need.
  *
  * This interface was referenced by `UiContract`'s JSON-Schema
@@ -129,7 +147,7 @@ export interface Resource {
   website?: string | null;
 }
 /**
- * The agent state the page shares. The page writes only `actions`.
+ * The agent state the page shares. The page writes only `actions` and `taps`.
  *
  * This interface was referenced by `UiContract`'s JSON-Schema
  * via the `definition` "SharedState".
@@ -137,6 +155,7 @@ export interface Resource {
 export interface SharedState {
   actions?: Action[];
   care_plan?: CarePlan;
+  taps?: Tap[];
   v2_calls?: V2Call[];
 }
 /**
@@ -220,6 +239,21 @@ export interface Place {
   coords?: [number, number] | null;
   label?: string | null;
   region?: string[];
+}
+/**
+ * An answer tapped on a question. Held on the page during a run, then sent as input.
+ *
+ * An emergency tap is applied by code (`U-0` sets danger); a follow-up tap is told to the
+ * agent. Neither is a new message, so triage does not run on it.
+ *
+ * This interface was referenced by `UiContract`'s JSON-Schema
+ * via the `definition` "Tap".
+ */
+export interface Tap {
+  kind: 'emergency' | 'followup';
+  picked?: string[];
+  question_id: string;
+  skipped?: boolean;
 }
 /**
  * One V2 call, so anyone can rerun it with their own key.

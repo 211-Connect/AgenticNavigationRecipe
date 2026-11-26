@@ -1,41 +1,59 @@
 {
   "id": "veteran",
   "title": "The veteran",
-  "proves": "Several needs in one call; services that cover every need rank first.",
+  "proves": "Several needs in one V2 call; services that cover every need rank first.",
   "turns": [
     {
       "user": "I'm a veteran. I've been out of work for months and I can't keep up with rent.",
-      "read": {
-        "needs": [
+      "steps": [
+        [
           {
-            "code": "N-HOU-02",
-            "urgency": "U-3"
+            "name": "update_case",
+            "args": {
+              "needs": [
+                {
+                  "code": "N-HOU-02",
+                  "urgency": "U-3"
+                },
+                {
+                  "code": "N-WRK-01",
+                  "urgency": "U-3"
+                }
+              ],
+              "stance_direction": "S-DIR-SEEK",
+              "stance_relationship": "S-REL-SELF",
+              "characteristics": [
+                {
+                  "code": "E-VET",
+                  "value": "Veteran"
+                }
+              ],
+              "case_notes": [
+                "Out of work for months"
+              ]
+            }
           },
           {
-            "code": "N-WRK-01",
-            "urgency": "U-3"
+            "name": "search_v2",
+            "args": {
+              "needs": [
+                "N-HOU-02",
+                "N-WRK-01"
+              ],
+              "urgency": "U-3",
+              "query": "rent assistance job search help"
+            }
           }
         ],
-        "search_queries": [
+        [
           {
-            "urgency": "U-3",
-            "query": "rent assistance job search help"
+            "name": "present_plan",
+            "args": {
+              "message": "Thank you for your service, and I am sorry it has been this hard. Here are services for veterans that help with rent and with finding work; the first ones cover both."
+            }
           }
-        ],
-        "stance_direction": "S-DIR-SEEK",
-        "stance_relationship": "S-REL-SELF",
-        "characteristics": [
-          {
-            "code": "E-VET",
-            "value": "Veteran"
-          }
-        ],
-        "case_notes": [
-          "Out of work for months"
         ]
-      },
-      "reply": "Thank you for your service, and I am sorry it has been this hard. Here are services for veterans that help with rent and with finding work; the first ones cover both."
+      ]
     }
-  ],
-  "answers": []
+  ]
 }

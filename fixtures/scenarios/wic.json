@@ -5,23 +5,40 @@
   "turns": [
     {
       "user": "Where is the WIC office?",
-      "read": {
-        "needs": [
+      "steps": [
+        [
           {
-            "code": "N-FOD-02",
-            "urgency": "U-X"
+            "name": "update_case",
+            "args": {
+              "needs": [
+                {
+                  "code": "N-FOD-02",
+                  "urgency": "U-X"
+                }
+              ],
+              "stance_direction": "S-DIR-SEEK"
+            }
+          },
+          {
+            "name": "search_v2",
+            "args": {
+              "needs": [
+                "N-FOD-02"
+              ],
+              "urgency": "U-X",
+              "query": "WIC office"
+            }
           }
         ],
-        "search_queries": [
+        [
           {
-            "urgency": "U-X",
-            "query": "WIC office"
+            "name": "present_plan",
+            "args": {
+              "message": "Here are WIC offices and related food benefit help. The WIC clinics come first."
+            }
           }
-        ],
-        "stance_direction": "S-DIR-SEEK"
-      },
-      "reply": "Here are WIC offices and related food benefit help. The WIC clinics come first."
+        ]
+      ]
     }
-  ],
-  "answers": []
+  ]
 }

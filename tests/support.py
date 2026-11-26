@@ -7,7 +7,6 @@ from typing import Any
 
 import httpx
 from langchain_core.messages import AIMessage, HumanMessage
-from langgraph.types import Command
 
 from care_plan_api.graph import build_graph
 from care_plan_api.models import ScriptedModel, load_scenarios
@@ -21,25 +20,22 @@ SCENARIOS = load_scenarios()
 
 
 class CountingModel(ScriptedModel):
-    """The scripted model, counting its calls: a tap must cost none."""
+    """The scripted model, counting its calls: a card tap must cost none."""
 
     def __init__(self, scenarios=None):
         super().__init__(scenarios)
         self.acks = 0
-        self.reads = 0
-        self.replies = 0
+        self.steps = 0
+        self.seen: list = []
 
     async def ack(self, last_text, config):
         self.acks += 1
         return await super().ack(last_text, config)
 
-    async def read(self, transcript, plan, config):
-        self.reads += 1
-        return await super().read(transcript, plan, config)
-
-    async def reply(self, context, last_text, config):
-        self.replies += 1
-        return await super().reply(context, last_text, config)
+    async def agent_step(self, step, config):
+        self.steps += 1
+        self.seen.append(step)
+        return await super().agent_step(step, config)
 
 
 class Session:
@@ -60,20 +56,27 @@ class Session:
         )
         return self.result
 
-    async def answer(self, **answer: Any) -> dict[str, Any]:
-        self.result = await self.graph.ainvoke(Command(resume=answer), self.config)
+    async def tap(self, *taps: dict[str, Any], **state: Any) -> dict[str, Any]:
+        """Taps held on the page, sent as the next run's input."""
+        self.result = await self.graph.ainvoke({"taps": list(taps), **state}, self.config)
         return self.result
+
+    async def tap_emergency(self, value: str | None = None) -> dict[str, Any]:
+        question = (await self.state())["triage_question"]
+        tap = {"kind": "emergency", "question_id": question["id"]}
+        return await self.tap({**tap, "picked": [value]} if value else {**tap, "skipped": True})
+
+    async def tap_followup(self, *values: str) -> dict[str, Any]:
+        followups = (await self.state())["followups"]
+        qid = next(q for q, item in followups.items() if values[0] in [c["value"] for c in item["choices"]])
+        return await self.tap({"kind": "followup", "question_id": qid, "picked": list(values)})
 
     async def act(self, **action: Any) -> dict[str, Any]:
         self.result = await self.graph.ainvoke({"actions": [action]}, self.config)
         return self.result
 
-    async def question(self) -> dict[str, Any] | None:
-        snapshot = await self.graph.aget_state(self.config)
-        for task in snapshot.tasks:
-            for item in task.interrupts:
-                return item.value
-        return None
+    async def state(self) -> dict[str, Any]:
+        return (await self.graph.aget_state(self.config)).values
 
     @property
     def plan(self) -> CarePlan:
@@ -101,3 +104,12 @@ class Session:
 
 def user_text(scenario: str) -> str:
     return SCENARIOS[scenario]["turns"][0]["user"]
+
+
+def script(text: str, *steps: list[dict[str, Any]]) -> CountingModel:
+    """A scripted model that plays these steps for these words (which need V2 fixtures)."""
+    return CountingModel({"test": {"turns": [{"user": text, "steps": list(steps)}]}})
+
+
+def call(name: str, **args: Any) -> dict[str, Any]:
+    return {"name": name, "args": args}

@@ -4,6 +4,8 @@ import { createContext, useContext } from 'react';
 
 import type { Action, CarePlan, V2Call } from '@care-plan/ui-types';
 
+import type { Hold } from '@/lib/hold';
+
 export type CarePlanContext = {
   plan: CarePlan | undefined;
   calls: V2Call[];
@@ -11,8 +13,10 @@ export type CarePlanContext = {
   ready: boolean;
   running: boolean;
   hasMessages: boolean;
-  /** A tap on a card: a state write, then a run. No model call and no V2 call. */
-  act: (action: Action) => Promise<void>;
+  /** Taps held while a run is going, sent as the next run's input. */
+  hold: Hold;
+  /** A tap on a card: held, then a state write and a run. No model call and no V2 call. */
+  act: (action: Action) => void;
   send: (text: string) => Promise<void>;
 };
 

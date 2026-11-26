@@ -3,6 +3,7 @@
 from .care_plan import CarePlan, CaseNote, CodeNote, IntentEcho, Place, PlanNeed, Resource, V2Call
 from .query_words import build_query, leaks_case_note, words_for
 from .tool_schema import (
+    CASE_TOOL_NAME,
     TOOL_NAME,
     CarePlanUpdate,
     CodeDetail,
@@ -11,6 +12,8 @@ from .tool_schema import (
     PlaceUpdate,
     care_plan_schema,
     care_plan_tool,
+    case_schema,
+    case_tool,
     catalogue_text,
     sanitize,
 )
@@ -28,10 +31,11 @@ from .vocabulary import (
 )
 
 __all__ = [
-    "SENSITIVE_CODES", "TOOL_NAME", "UNKNOWN_NEED", "URGENCY_CODES", "CarePlan",
+    "CASE_TOOL_NAME", "SENSITIVE_CODES", "TOOL_NAME", "UNKNOWN_NEED", "URGENCY_CODES", "CarePlan",
     "CarePlanUpdate", "CaseNote", "CodeDetail", "CodeNote", "GroupQuery", "IntentEcho",
     "NeedUpdate", "Place", "PlaceUpdate", "PlanNeed", "Resource", "Urgency", "V2Call",
-    "build_query", "care_plan_schema", "care_plan_tool", "catalogue_text", "is_need",
+    "build_query", "care_plan_schema", "care_plan_tool", "case_schema", "case_tool",
+    "catalogue_text", "is_need",
     "label_of", "leaks_case_note", "need_codes", "need_label", "needs", "sanitize",
     "vocabulary", "words_for",
 ]

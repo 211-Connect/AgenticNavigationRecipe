@@ -2,8 +2,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { QuestionPayload } from '@care-plan/ui-types';
-
 import { EmergencyBox } from './emergency-box';
 import { QuestionCard } from './question-card';
 import { ResourceCard, type ResourceOptionData } from './resource-card';
@@ -79,50 +77,7 @@ describe('EmergencyBox', () => {
 });
 
 describe('QuestionCard', () => {
-  const question: QuestionPayload = {
-    kind: 'question',
-    id: 'no_match',
-    type: 'need',
-    placement: 'before_results',
-    stem: 'What do you need help with?',
-    multi_select: true,
-    allow_other: true,
-    none_of_these: true,
-    options: [
-      { label: 'Money for Food', value: 'N-FOD-01', parameter: 'needs', results_count: 48 },
-      { label: 'Keeping My Home', value: 'N-HOU-02', parameter: 'needs', results_count: 0 },
-    ],
-  };
-
-  it('answers a multi-select question with the picked values', () => {
-    const onAnswer = vi.fn();
-    render(<QuestionCard question={question} onAnswer={onAnswer} />);
-    expect(screen.getByText('48 services')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Money for Food/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(onAnswer).toHaveBeenCalledWith({ picked: ['N-FOD-01'] });
-  });
-
-  it('sends typed text as other, and "None of these" as a skip', () => {
-    const onAnswer = vi.fn();
-    const { unmount } = render(<QuestionCard question={question} onAnswer={onAnswer} />);
-    fireEvent.change(screen.getByLabelText('Something else'), { target: { value: 'my heat is off' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(onAnswer).toHaveBeenLastCalledWith({ other: 'my heat is off' });
-    unmount();
-    render(<QuestionCard question={question} onAnswer={onAnswer} />);
-    fireEvent.click(screen.getByRole('button', { name: 'None of these' }));
-    expect(onAnswer).toHaveBeenLastCalledWith({ skipped: true });
-  });
-
-  it('answers a single-option question with one tap', () => {
-    const onAnswer = vi.fn();
-    render(<QuestionCard question={{ ...question, options: question.options!.slice(0, 1) }} onAnswer={onAnswer} />);
-    fireEvent.click(screen.getByRole('button', { name: /Money for Food/ }));
-    expect(onAnswer).toHaveBeenCalledWith({ picked: ['N-FOD-01'] });
-  });
-
-  it('draws the emergency question inline when it is not a popup', () => {
+  it('draws the emergency question inline when it is not a popup, and answers with a tap', () => {
     const onAnswer = vi.fn();
     render(
       <QuestionCard

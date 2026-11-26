@@ -209,6 +209,54 @@
       "title": "CodeNote",
       "type": "object"
     },
+    "FollowUpChoice": {
+      "properties": {
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ],
+      "title": "FollowUpChoice",
+      "type": "object"
+    },
+    "FollowUpQuestion": {
+      "properties": {
+        "choices": {
+          "items": {
+            "$ref": "#/$defs/FollowUpChoice"
+          },
+          "title": "Choices",
+          "type": "array"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "multi": {
+          "default": false,
+          "title": "Multi",
+          "type": "boolean"
+        },
+        "stem": {
+          "title": "Stem",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "stem"
+      ],
+      "title": "FollowUpQuestion",
+      "type": "object"
+    },
     "Hotline": {
       "properties": {
         "label": {
@@ -419,37 +467,6 @@
       "title": "PlanNeed",
       "type": "object"
     },
-    "QuestionAnswer": {
-      "description": "The resume value of an interrupt. A tap is applied as it is, with no LLM call.",
-      "properties": {
-        "other": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Other"
-        },
-        "picked": {
-          "items": {
-            "type": "string"
-          },
-          "title": "Picked",
-          "type": "array"
-        },
-        "skipped": {
-          "default": false,
-          "title": "Skipped",
-          "type": "boolean"
-        }
-      },
-      "title": "QuestionAnswer",
-      "type": "object"
-    },
     "QuestionOption": {
       "properties": {
         "description": {
@@ -503,7 +520,7 @@
       "type": "object"
     },
     "QuestionPayload": {
-      "description": "A question from V2, relayed. The stem, options and hotlines are V2's own.",
+      "description": "V2's emergency question (the `ask_emergency` card). Stem, options and hotlines are V2's own.",
       "properties": {
         "allow_other": {
           "default": false,
@@ -784,7 +801,7 @@
       "type": "object"
     },
     "SharedState": {
-      "description": "The agent state the page shares. The page writes only `actions`.",
+      "description": "The agent state the page shares. The page writes only `actions` and `taps`.",
       "properties": {
         "actions": {
           "items": {
@@ -795,6 +812,13 @@
         },
         "care_plan": {
           "$ref": "#/$defs/CarePlan"
+        },
+        "taps": {
+          "items": {
+            "$ref": "#/$defs/Tap"
+          },
+          "title": "Taps",
+          "type": "array"
         },
         "v2_calls": {
           "items": {
@@ -860,6 +884,25 @@
         "stem"
       ],
       "title": "ShowEmergencyArgs",
+      "type": "object"
+    },
+    "ShowFollowupsArgs": {
+      "description": "Follow-up questions. The model wrote them; code checked them against the library.",
+      "properties": {
+        "questions": {
+          "items": {
+            "$ref": "#/$defs/FollowUpQuestion"
+          },
+          "title": "Questions",
+          "type": "array"
+        },
+        "ui": {
+          "default": "",
+          "title": "Ui",
+          "type": "string"
+        }
+      },
+      "title": "ShowFollowupsArgs",
       "type": "object"
     },
     "ShowResourcesArgs": {
@@ -942,6 +985,41 @@
         "urgency_label"
       ],
       "title": "ShowResourcesArgs",
+      "type": "object"
+    },
+    "Tap": {
+      "description": "An answer tapped on a question. Held on the page during a run, then sent as input.\n\nAn emergency tap is applied by code (`U-0` sets danger); a follow-up tap is told to the\nagent. Neither is a new message, so triage does not run on it.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "emergency",
+            "followup"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "picked": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Picked",
+          "type": "array"
+        },
+        "question_id": {
+          "title": "Question Id",
+          "type": "string"
+        },
+        "skipped": {
+          "default": false,
+          "title": "Skipped",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "question_id"
+      ],
+      "title": "Tap",
       "type": "object"
     },
     "V2Call": {
@@ -1031,28 +1109,32 @@
     "action": {
       "$ref": "#/$defs/Action"
     },
-    "answer": {
-      "$ref": "#/$defs/QuestionAnswer"
-    },
-    "question": {
+    "ask_emergency": {
       "$ref": "#/$defs/QuestionPayload"
     },
     "show_emergency": {
       "$ref": "#/$defs/ShowEmergencyArgs"
+    },
+    "show_followups": {
+      "$ref": "#/$defs/ShowFollowupsArgs"
     },
     "show_resources": {
       "$ref": "#/$defs/ShowResourcesArgs"
     },
     "state": {
       "$ref": "#/$defs/SharedState"
+    },
+    "tap": {
+      "$ref": "#/$defs/Tap"
     }
   },
   "required": [
     "state",
     "show_resources",
     "show_emergency",
-    "question",
-    "answer",
+    "ask_emergency",
+    "show_followups",
+    "tap",
     "action"
   ],
   "title": "UiContract",

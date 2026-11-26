@@ -1,61 +1,60 @@
 'use client';
 
-import { CopilotChat, CopilotKitProvider, useAgent, useInterrupt, useRenderTool } from '@copilotkit/react-core/v2';
+import { CopilotChat, CopilotKitProvider, useAgent, useRenderTool } from '@copilotkit/react-core/v2';
 import { ClipboardList, SquarePen } from 'lucide-react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { z } from 'zod';
 
-import type { QuestionAnswer, QuestionPayload, ShowEmergencyArgs, ShowResourcesArgs } from '@care-plan/ui-types';
+import type { QuestionPayload, ShowEmergencyArgs, ShowFollowupsArgs, ShowResourcesArgs } from '@care-plan/ui-types';
 
 import { CarePlanCard } from '@/components/care-plan-card';
-import { EmergencyCard } from '@/components/emergency-box';
+import { EmergencyBox, EmergencyCard } from '@/components/emergency-box';
 import { QuestionCard } from '@/components/question-card';
 import { ResourceResults } from '@/components/resource-results';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { splitNeeds } from '@/lib/plan';
 import { STARTERS } from '@/lib/starters';
-import { EmergencyHoldProvider, useEmergencyHold } from '@/lib/emergency-hold';
 import { AGENT_ID, CarePlanProvider, useCarePlan } from '@/lib/use-care-plan';
 import { cn } from '@/lib/utils';
+import { FollowUpResults } from '@/openui/followups';
 
 /**
- * V2's emergency question, drawn the moment triage returns: before the model has finished
- * reading, and before any card. A tap waits in the hold until the interrupt takes it.
+ * V2's emergency question, drawn the moment triage returns: ahead of the model and every
+ * card. A tap is held while the agent works and sent when it is free. "Yes, I am in danger"
+ * keeps the numbers on screen until V2's hotline card replaces them.
  */
 function EmergencyQuestion({ question, callId }: { question: Partial<QuestionPayload>; callId: string }) {
-  const hold = useEmergencyHold();
+  const { hold } = useCarePlan();
+  useSyncExternalStore(hold.subscribe, hold.getVersion, hold.getVersion);
+  if (!question.id || !question.stem) return null;
+  hold.drawn(question.id, callId);
+  const status = hold.status(callId);
+  if (status === 'closed') return null;
+  if (status !== 'open') {
+    if (!hold.picked(callId).includes('U-0')) return null;
+    return <EmergencyBox stem={question.stem} hotlines={question.hotlines} headingId={`held-${callId}`} />;
+  }
   const id = question.id;
-  useEffect(() => {
-    if (id) hold.draw(id, callId);
-  }, [hold, id, callId]);
-  const status = useSyncExternalStore(hold.subscribe, () => hold.status(callId), () => 'open');
-  if (!id || !question.stem || status !== 'open') return null;
-  return <QuestionCard question={question as QuestionPayload} onAnswer={(answer) => hold.answer(callId, answer)} />;
+  return (
+    <QuestionCard
+      question={question as QuestionPayload}
+      onAnswer={(answer) =>
+        hold.tap(callId, { kind: 'emergency', question_id: id, picked: answer.picked ?? [], skipped: Boolean(answer.skipped) })
+      }
+    />
+  );
 }
 
 /**
- * The interrupt that takes an answer. An emergency question already on screen draws
- * nothing new: the interrupt sends its held tap, or the next one.
- */
-function InterruptQuestion({ question, resolve }: { question: QuestionPayload; resolve: (answer: QuestionAnswer) => void }) {
-  const hold = useEmergencyHold();
-  const drawn = question.kind === 'emergency' && hold.isDrawn(question.id);
-  useEffect(() => {
-    if (drawn) hold.claim(question.id, resolve);
-  }, [drawn, hold, question.id, resolve]);
-  if (drawn) return null;
-  return <QuestionCard key={question.id} question={question} onAnswer={resolve} />;
-}
-
-/**
- * The page side of the AG-UI contract. Four registrations cover the whole of it:
+ * The page side of the AG-UI contract. Tool calls and shared state cover the whole of it:
  *
  *   TOOL_CALL_*  show_resources / show_emergency  ->  useRenderTool draws the card
  *                (show_resources carries an OpenUI Lang program: see openui/library.tsx)
  *   TOOL_CALL_*  ask_emergency                    ->  V2's emergency question, at once
+ *   TOOL_CALL_*  show_followups                   ->  the model's questions (openui/followups.tsx)
  *   STATE_SNAPSHOT  the care plan and V2 URLs     ->  useAgent reads it (see useCarePlan)
- *   interrupt  a question V2 asked                ->  useInterrupt shows tap-to-answer options
+ *   taps and card actions                         ->  held, then written to state with a run
  *
  * The argument types come from the agent's Pydantic models (@care-plan/ui-types).
  */
@@ -86,14 +85,16 @@ function AgentUi() {
     },
     [],
   );
-  useInterrupt({
-    agentId: AGENT_ID,
-    render: ({ event, resolve }) => {
-      const raw = event.value as QuestionPayload | string;
-      const question: QuestionPayload = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      return <InterruptQuestion key={question.id} question={question} resolve={(answer) => void resolve(answer)} />;
+  useRenderTool(
+    {
+      name: 'show_followups',
+      parameters: z.custom<ShowFollowupsArgs>(),
+      render: ({ parameters, toolCallId }) => (
+        <FollowUpResults key={toolCallId} callId={toolCallId} args={parameters ?? {}} />
+      ),
     },
-  });
+    [],
+  );
   return null;
 }
 
@@ -228,7 +229,6 @@ export function CarePlanApp() {
       enableInspector={false}
     >
       <CarePlanProvider>
-        <EmergencyHoldProvider>
         <AgentUi />
         <div className="mx-auto flex h-dvh max-w-7xl flex-col pt-[env(safe-area-inset-top)]">
           <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2 md:py-3">
@@ -257,7 +257,6 @@ export function CarePlanApp() {
             )}
           </div>
         </div>
-        </EmergencyHoldProvider>
       </CarePlanProvider>
     </CopilotKitProvider>
   );

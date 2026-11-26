@@ -1,9 +1,10 @@
 """What goes inside the AG-UI events. AG-UI fixes the envelope; these models fix the contents.
 
-* `show_resources`, `show_emergency` and `ask_emergency` are the UI tools: their arguments
-  are card data.
-* `SharedState` is the agent state the page reads (STATE_SNAPSHOT) and writes actions into.
-* `QuestionPayload` is the value of an interrupt; `QuestionAnswer` resumes it.
+* `show_resources`, `show_emergency`, `ask_emergency` and `show_followups` are the UI tools:
+  their arguments are card data.
+* `SharedState` is the agent state the page reads (STATE_SNAPSHOT) and writes into: card
+  `actions` and question `taps`, held on the page while a run is going and sent as the
+  next run's input.
 
 `packages/ui-types` is generated from `UiContract`; a test fails when it is stale.
 """
@@ -21,6 +22,8 @@ SHOW_EMERGENCY = "show_emergency"
 #: V2's emergency question, drawn the moment triage returns (its args are a QuestionPayload).
 #: The interrupt that follows at the end of the run takes the answer.
 ASK_EMERGENCY = "ask_emergency"
+#: Follow-up questions the model wrote in OpenUI Lang, checked and rewritten by code.
+SHOW_FOLLOWUPS = "show_followups"
 Placement = Literal["popup", "before_results", "with_results"]
 
 
@@ -61,6 +64,28 @@ class ShowEmergencyArgs(BaseModel):
     replaces: str | None = None
 
 
+class FollowUpChoice(BaseModel):
+    label: str
+    value: str
+
+
+class FollowUpQuestion(BaseModel):
+    #: Unique in the conversation: `fq-1`, `fq-2`. A tap names it.
+    id: str
+    stem: str
+    choices: list[FollowUpChoice] = Field(default_factory=list)
+    multi: bool = False
+
+
+class ShowFollowupsArgs(BaseModel):
+    """Follow-up questions. The model wrote them; code checked them against the library."""
+
+    questions: list[FollowUpQuestion] = Field(default_factory=list)
+    #: The same questions as OpenUI Lang (FollowUps, Question, Choice, OwnWords), written by
+    #: code from what it parsed. `questions[i]` is the i-th Question in it.
+    ui: str = ""
+
+
 class QuestionOption(BaseModel):
     label: str
     value: str
@@ -70,7 +95,7 @@ class QuestionOption(BaseModel):
 
 
 class QuestionPayload(BaseModel):
-    """A question from V2, relayed. The stem, options and hotlines are V2's own."""
+    """V2's emergency question (the `ask_emergency` card). Stem, options and hotlines are V2's own."""
 
     kind: Literal["emergency", "question"]
     id: str
@@ -85,14 +110,17 @@ class QuestionPayload(BaseModel):
     v2_url: str | None = None
 
 
-class QuestionAnswer(BaseModel):
-    """The resume value of an interrupt. A tap is applied as it is, with no LLM call."""
+class Tap(BaseModel):
+    """An answer tapped on a question. Held on the page during a run, then sent as input.
 
-    #: The `value` of each tapped option.
+    An emergency tap is applied by code (`U-0` sets danger); a follow-up tap is told to the
+    agent. Neither is a new message, so triage does not run on it.
+    """
+
+    kind: Literal["emergency", "followup"]
+    question_id: str
+    #: The `value` of each tapped option or choice.
     picked: list[str] = Field(default_factory=list)
-    #: Typed text. It is a new message, so triage runs on it.
-    other: str | None = None
-    #: Skip, or "None of these".
     skipped: bool = False
 
 
@@ -105,10 +133,11 @@ class Action(BaseModel):
 
 
 class SharedState(BaseModel):
-    """The agent state the page shares. The page writes only `actions`."""
+    """The agent state the page shares. The page writes only `actions` and `taps`."""
 
     care_plan: CarePlan = Field(default_factory=CarePlan)
     actions: list[Action] = Field(default_factory=list)
+    taps: list[Tap] = Field(default_factory=list)
     v2_calls: list[V2Call] = Field(default_factory=list)
 
 
@@ -118,6 +147,7 @@ class UiContract(BaseModel):
     state: SharedState
     show_resources: ShowResourcesArgs
     show_emergency: ShowEmergencyArgs
-    question: QuestionPayload
-    answer: QuestionAnswer
+    ask_emergency: QuestionPayload
+    show_followups: ShowFollowupsArgs
+    tap: Tap
     action: Action

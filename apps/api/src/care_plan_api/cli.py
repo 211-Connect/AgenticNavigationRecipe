@@ -13,7 +13,6 @@ import uuid
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage
-from langgraph.types import Command
 
 from sune import CarePlan, label_of
 
@@ -39,7 +38,15 @@ def _print_new(result: dict[str, Any], seen: set[str]) -> None:
                     covers = ", ".join(label_of(c) for c in r["matched_needs"]) or "keyword match"
                     print(f"     - {r['name']} / {r['organization']} / {r['phone']}  [{covers}]")
             elif call["name"] == "ask_emergency":
-                print(f"  [emergency question drawn, {args['placement']}] {args['stem']}")
+                numbers = ", ".join(f"{h['label']}: {h['number']}" for h in args["hotlines"])
+                print(f"  [EMERGENCY QUESTION {args['placement']}] {args['stem']}  {numbers}")
+                for option in args["options"]:
+                    print(f"     [{option['value']}] {option['label']}")
+            elif call["name"] == "show_followups":
+                for question in args["questions"]:
+                    print(f"  [question {question['id']}] {question['stem']}")
+                    for choice in question["choices"]:
+                        print(f"     [{choice['value']}] {choice['label']}")
             elif call["name"] == "show_emergency":
                 numbers = ", ".join(f"{h['label']}: {h['number']}" for h in args["hotlines"])
                 print(f"  [EMERGENCY {args['placement']}] {args['stem']}  {numbers}")
@@ -62,12 +69,29 @@ def _print_plan(plan: CarePlan) -> None:
         print(f"  note: {note.text} (never sent to V2)")
 
 
-async def _question(graph, config) -> dict[str, Any] | None:
-    snapshot = await graph.aget_state(config)
-    for task in snapshot.tasks:
-        for item in task.interrupts:
-            return item.value
-    return None
+async def _open_questions(graph, config) -> dict[str, tuple[str, str]]:
+    """The choices on screen now: value -> (tap kind, question id)."""
+    state = (await graph.aget_state(config)).values
+    out: dict[str, tuple[str, str]] = {}
+    emergency = state.get("triage_question")
+    if emergency:
+        for option in emergency["options"]:
+            out[option["value"]] = ("emergency", emergency["id"])
+    for qid, question in (state.get("followups") or {}).items():
+        for choice in question["choices"]:
+            out.setdefault(choice["value"], ("followup", qid))
+    return out
+
+
+async def _tap(graph, config, values: list[str]) -> dict[str, Any]:
+    """Send taps the way the page does after a run: as shared state, then a run."""
+    open_now = await _open_questions(graph, config)
+    taps: dict[tuple[str, str], list[str]] = {}
+    for value in values:
+        if value in open_now:
+            taps.setdefault(open_now[value], []).append(value)
+    payload = [{"kind": kind, "question_id": qid, "picked": picked} for (kind, qid), picked in taps.items()]
+    return await graph.ainvoke({"taps": payload}, config)
 
 
 async def run(args: argparse.Namespace) -> None:
@@ -82,48 +106,24 @@ async def run(args: argparse.Namespace) -> None:
     graph = build_agent(settings)
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
     seen: set[str] = set()
-    scenario = scenarios[args.scenario] if args.scenario else None
-    turns = iter(scenario["turns"]) if scenario else None
-    answers = iter(scenario["answers"]) if scenario else iter(())
-    pending: dict[str, Any] | None = None
-    while True:
-        if turns is not None:
-            turn = next(turns, None)
-            if turn is None:
-                break
-            text = turn["user"]
-            print(f"\nyou> {text}")
-        else:
-            text = input("\nyou> ").strip()
-            if text in ("", "quit", "exit"):
-                break
-        result = await graph.ainvoke({"messages": [HumanMessage(content=text)]}, config)
-        _print_new(result, seen)
-        while (question := await _question(graph, config)) is not None:
-            print(f"  [{question['kind']} question, {question['placement']}] {question['stem']}")
-            for hotline in question["hotlines"]:
-                print(f"     call {hotline['number']} ({hotline['label']})")
-            for i, option in enumerate(question["options"], 1):
-                print(f"     {i}. {option['label']}")
-            values = {option["value"] for option in question["options"]}
-            if turns is not None:
-                # A scripted answer is for one question. Live V2 may ask others first: those
-                # are skipped, and the answer waits for the question that offers it.
-                pending = pending or next(answers, None)
-                if pending and set(pending.get("picked", [])) & values:
-                    answer, pending = pending, None
-                else:
-                    answer = {"skipped": True}
-                print(f"  you tap> {answer}")
+    if args.scenario:
+        for turn in scenarios[args.scenario]["turns"]:
+            if "taps" in turn:
+                print(f"\n  you tap> {', '.join(turn['taps'])}")
+                result = await _tap(graph, config, turn["taps"])
             else:
-                raw = input("  number, text, or empty to skip> ").strip()
-                if raw.isdigit() and 0 < int(raw) <= len(question["options"]):
-                    answer = {"picked": [question["options"][int(raw) - 1]["value"]]}
-                elif raw:
-                    answer = {"other": raw}
-                else:
-                    answer = {"skipped": True}
-            result = await graph.ainvoke(Command(resume=answer), config)
+                print(f"\nyou> {turn['user']}")
+                result = await graph.ainvoke({"messages": [HumanMessage(content=turn["user"])]}, config)
+            _print_new(result, seen)
+    else:
+        while True:
+            raw = input("\nyou (text, or 'tap value[,value]')> ").strip()
+            if raw in ("", "quit", "exit"):
+                break
+            if raw.startswith("tap "):
+                result = await _tap(graph, config, [v.strip() for v in raw[4:].split(",") if v.strip()])
+            else:
+                result = await graph.ainvoke({"messages": [HumanMessage(content=raw)]}, config)
             _print_new(result, seen)
     final = await graph.aget_state(config)
     _print_plan(CarePlan.model_validate(final.values.get("care_plan") or {}))

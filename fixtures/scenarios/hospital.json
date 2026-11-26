@@ -5,45 +5,69 @@
   "turns": [
     {
       "user": "My mom is 82 and just got home from the hospital. She needs help bathing and meals starting today, and at some point a walker.",
-      "read": {
-        "needs": [
+      "steps": [
+        [
           {
-            "code": "N-DLC-01",
-            "urgency": "U-1"
+            "name": "update_case",
+            "args": {
+              "needs": [
+                {
+                  "code": "N-DLC-01",
+                  "urgency": "U-1"
+                },
+                {
+                  "code": "N-FOD-04",
+                  "urgency": "U-1"
+                },
+                {
+                  "code": "N-DLC-04",
+                  "urgency": "U-3"
+                }
+              ],
+              "stance_direction": "S-DIR-SEEK",
+              "stance_relationship": "S-REL-CHILD",
+              "characteristics": [
+                {
+                  "code": "E-AGE",
+                  "value": "Older adult (60+)"
+                }
+              ],
+              "case_notes": [
+                "Just discharged from hospital"
+              ]
+            }
           },
           {
-            "code": "N-FOD-04",
-            "urgency": "U-1"
+            "name": "search_v2",
+            "args": {
+              "needs": [
+                "N-DLC-01",
+                "N-FOD-04"
+              ],
+              "urgency": "U-1",
+              "query": "in-home care meal delivery"
+            }
           },
           {
-            "code": "N-DLC-04",
-            "urgency": "U-3"
+            "name": "search_v2",
+            "args": {
+              "needs": [
+                "N-DLC-04"
+              ],
+              "urgency": "U-3",
+              "query": "walker medical equipment loan"
+            }
           }
         ],
-        "search_queries": [
+        [
           {
-            "urgency": "U-1",
-            "query": "in-home care meal delivery"
-          },
-          {
-            "urgency": "U-3",
-            "query": "walker medical equipment loan"
+            "name": "present_plan",
+            "args": {
+              "message": "That is a lot to take on the day she comes home. I looked for help with bathing and meals that can start today, and separately for a walker, which is less urgent."
+            }
           }
-        ],
-        "stance_direction": "S-DIR-SEEK",
-        "stance_relationship": "S-REL-CHILD",
-        "characteristics": [
-          {
-            "code": "E-AGE",
-            "value": "Older adult (60+)"
-          }
-        ],
-        "case_notes": [
-          "Just discharged from hospital"
         ]
-      },
-      "reply": "That is a lot to take on the day she comes home. I looked for help with bathing and meals that can start today, and separately for a walker, which is less urgent."
+      ]
     }
-  ],
-  "answers": []
+  ]
 }

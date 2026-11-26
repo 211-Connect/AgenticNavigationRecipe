@@ -108,19 +108,22 @@ test('the emergency question opens as a popup with tap-to-call hotlines', async 
   await expect(popup).toContainText('Are you or someone else in danger right now?');
   await expect(popup.getByRole('link', { name: /Call 988/ })).toHaveAttribute('href', 'tel:988');
   await expect(popup.getByRole('link', { name: /Call 911/ })).toHaveAttribute('href', 'tel:911');
-  // It comes first, while the model is still reading: no cards yet. The tap is made now,
-  // before the run stops, and is held until the agent asks for it.
+  // It comes first, while the model is still working: no cards yet. The tap is made now,
+  // while the run goes on, and is held until the agent is free.
   await expect(page.getByTestId('resource-group')).toHaveCount(0);
 
   await popup.getByRole('button', { name: 'Yes, I am in danger' }).click();
+  // The numbers stay on screen while the tap waits.
+  await expect(page.getByTestId('emergency').first()).toContainText('Call 988');
 
-  // The hotlines stay on screen, and the results follow.
+  // Then V2's hotline card, and the results searched with U-0.
   const danger = page.getByTestId('emergency-popup');
   await expect(danger).toContainText('If you are in danger, call now.');
   await danger.getByRole('button', { name: 'Continue to results' }).click();
   await expect(page.getByTestId('emergency').first()).toContainText('Call 988');
-  await expect(page.getByTestId('resource-group')).toHaveCount(1);
-  await expect(page.getByTestId('v2-calls')).toBeAttached();
+  await expect(page.getByTestId('resource-group')).toHaveCount(2);
+  await page.getByTestId('care-plan').getByText(/V2 calls/).click();
+  await expect(page.getByTestId('v2-calls')).toContainText('urgency=U-0');
 });
 
 test('a soft emergency question is a card, not a popup', async ({ page }) => {
@@ -134,16 +137,34 @@ test('a soft emergency question is a card, not a popup', async ({ page }) => {
   await expect(page.getByTestId('resource-card').first()).toContainText('Emergency Energy Assistance');
 });
 
-test('when the model is not sure, the question from V2 is tap-to-answer', async ({ page }) => {
+test('when the model is not sure, it asks in its own words, and a tap made mid-run is held', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Not sure' }).click();
-  const question = page.getByTestId('question');
-  await expect(question).toContainText('What do you need help with?');
-  await expect(question).toContainText('48 services');
-  await question.getByRole('button', { name: /Money for Food/ }).click();
-  await question.getByRole('button', { name: 'Continue' }).click();
+  const followups = page.getByTestId('followups');
+  await expect(followups).toContainText('What do you need help with most?');
+  await expect(followups.getByTestId('own-words')).toBeVisible();
+  // The run is still going (its last step takes a moment): the tap waits.
+  await followups.getByRole('button', { name: 'Money for food' }).click();
+  await expect(followups.getByRole('button', { name: 'Money for food' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(followups.getByTestId('followups-status')).toContainText('when I finish');
+  // Then it goes as the next run's input: the plan is refined with no new words.
+  await expect(followups.getByTestId('followups-status')).toContainText('sent');
   await expect(page.getByTestId('resource-group')).toHaveCount(1);
-  await expect(page.getByTestId('care-plan').locator('[data-need="N-FOD-01"]')).toContainText('you picked this');
+  await expect(page.getByTestId('care-plan').locator('[data-need="N-FOD-01"]')).toBeVisible();
+  await page.getByTestId('care-plan').getByText(/V2 calls/).click();
+  await expect(page.getByTestId('v2-calls').getByText(/Emergency check/)).toHaveCount(1);
+});
+
+test('own words in a follow-up are a new message', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Not sure' }).click();
+  const followups = page.getByTestId('followups');
+  await expect(followups).toBeVisible();
+  await followups.getByLabel('In your own words').fill('Where is the WIC office?');
+  await followups.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByTestId('resource-card').first()).toContainText('WIC Clinic');
+  await page.getByTestId('care-plan').getByText(/V2 calls/).click();
+  await expect(page.getByTestId('v2-calls').getByText(/Emergency check/)).toHaveCount(2);
 });
 
 test('a typed message works the same as a starter', async ({ page }) => {
@@ -182,9 +203,9 @@ test('new chat starts over: an empty screen and a fresh care plan on the server'
 test('new chat while a question is open closes it', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Not sure' }).click();
-  await expect(page.getByTestId('question')).toBeVisible();
+  await expect(page.getByTestId('followups')).toBeVisible();
   await page.getByTestId('new-chat').click();
-  await expect(page.getByTestId('question')).toHaveCount(0);
+  await expect(page.getByTestId('followups')).toHaveCount(0);
   await expect(page.getByTestId('starters')).toBeVisible();
   await page.getByRole('button', { name: 'WIC office' }).click();
   await expect(page.getByTestId('resource-group')).toHaveCount(1);
