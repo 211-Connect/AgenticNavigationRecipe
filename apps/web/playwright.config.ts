@@ -32,7 +32,7 @@ export default defineConfig({
     },
     {
       command: `pnpm exec next dev -p ${WEB_PORT}`,
-      env: { AGENT_URL: `http://localhost:${API_PORT}/agent` },
+      env: { AGENT_URL: `http://localhost:${API_PORT}/agent`, NEXT_DIST_DIR: '.next-e2e' },
       url: `http://localhost:${WEB_PORT}`,
       reuseExistingServer: !process.env.CI,
       timeout: 180_000,
