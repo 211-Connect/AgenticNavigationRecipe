@@ -21,7 +21,10 @@ export interface UiContract {
  * `add`, `dismiss`, `remove` and `pick_location` (one location of a service offered at
  * several) are applied by code: no LLM call, no V2 call.
  * `next_need` closes the active need and starts the next one; `skip_place` searches the
- * active need without a place. Both start the agent, with no ack and no triage.
+ * active need without a place; `focus_need` makes a waiting need the active one, because
+ * the person picked it. All three start the agent, with no ack and no triage.
+ * `show_more` asks V2 for the next page of the active need's search and adds what is new
+ * to the end of its list, in code: no model call.
  *
  * This interface was referenced by `UiContract`'s JSON-Schema
  * via the `definition` "Action".
@@ -29,7 +32,7 @@ export interface UiContract {
 export interface Action {
   need_code?: string | null;
   resource_id?: string;
-  type: 'add' | 'dismiss' | 'remove' | 'next_need' | 'skip_place' | 'pick_location';
+  type: 'add' | 'dismiss' | 'remove' | 'next_need' | 'skip_place' | 'pick_location' | 'focus_need' | 'show_more';
 }
 /**
  * V2's emergency question (the `ask_emergency` card). Stem, options and hotlines are V2's own.
@@ -192,6 +195,7 @@ export interface CarePlan {
   danger?: boolean;
   dismissed?: string[];
   focus?: string | null;
+  focus_pinned?: boolean;
   locale?: string;
   needs?: PlanNeed[];
   passed_needs?: string[];

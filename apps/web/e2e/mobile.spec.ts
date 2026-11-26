@@ -24,40 +24,35 @@ const smallTargets = (page: Page, scope: string) =>
     return out;
   }, scope);
 
-test('the chat has the whole screen, the results are a tap away, and the plan is a sheet', async ({ page }) => {
+const LIST = '[data-testid="results-active"] ol';
+
+test('one column: the need, its map and its list, and the plan is a sheet', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByTestId('starters')).toBeVisible();
-  // No sidebar on a phone, and the results wait behind their button.
   await expect(page.getByTestId('care-plan')).toHaveCount(0);
-  await expect(page.getByTestId('results-pane')).toBeHidden();
+  await expect(page.getByTestId('results-active')).toHaveCount(0);
   expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
   expect(await smallTargets(page, 'header')).toEqual([]);
   expect(await smallTargets(page, '[data-testid="starters"]')).toEqual([]);
 
   await page.getByRole('button', { name: 'The veteran' }).click();
-  // The chat gets one line; the list is in the results view.
-  const update = page.getByTestId('results-update');
-  await expect(update).toBeVisible();
-  expect(await smallTargets(page, '[data-testid="results-update"]')).toEqual([]);
-  await update.getByRole('button', { name: 'See the list' }).tap();
-  await expect(page.getByTestId('view-results')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('results-active')).toBeVisible();
 
   // One column: a row is as wide as the screen, and its targets are full size.
   const row = page.getByTestId('result').first();
   await expect(row).toBeVisible();
   expect((await row.boundingBox())!.width).toBeGreaterThan(340);
-  expect(await smallTargets(page, '[data-testid="results-list"]')).toEqual([]);
+  await row.getByTestId('result-open').tap();
+  expect(await smallTargets(page, LIST)).toEqual([]);
   expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
 
-  // Adding shows in the header count without opening anything.
+  // The first add opens the plan: it rises from the bottom, full width.
   await expect(page.getByTestId('plan-count')).toHaveText('0');
   await row.getByTestId('result-add').tap();
   await expect(page.getByTestId('plan-count')).toHaveText('1');
-
-  // The plan rises from the bottom, full width.
-  await page.getByTestId('open-care-plan').tap();
   const sheet = page.getByTestId('care-plan-sheet');
   await expect(sheet.getByTestId('plan-resource')).toContainText('Veterans Housing and Employment Program');
+  await page.waitForTimeout(400); // it slides up; measure it where it lands
   const sheetBox = (await sheet.boundingBox())!;
   expect(Math.round(sheetBox.width)).toBe(390);
   expect(Math.round(sheetBox.y + sheetBox.height)).toBe(844);
@@ -68,55 +63,47 @@ test('the chat has the whole screen, the results are a tap away, and the plan is
   await expect(page.getByTestId('plan-count')).toHaveText('0');
 });
 
-test('the results view is the map above the list, and the chat comes back where it was', async ({ page }) => {
+test('the story reads down: the situation, then the map above the list, then the next need', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'The veteran' }).click();
-  await expect(page.getByTestId('results-update')).toBeVisible();
-  // The results button counts the list.
-  const toResults = page.getByTestId('view-results');
-  await expect(toResults).toContainText('4');
+  await expect(page.getByTestId('result')).toHaveCount(4);
   expect(await smallTargets(page, 'header')).toEqual([]);
   expect(await smallTargets(page, '[data-testid="need-steps"]')).toEqual([]);
 
-  await toResults.tap();
   const map = page.getByTestId('map-pane');
   await expect(map).toBeVisible();
-  await expect(page.getByTestId('results-pane')).toBeVisible();
-  await expect(page.getByRole('main', { name: 'Chat' })).toBeHidden();
+  const steps = (await page.getByTestId('need-steps').boundingBox())!;
   const mapBox = (await map.boundingBox())!;
-  const listBox = (await page.getByTestId('results-pane').boundingBox())!;
-  expect(Math.round(mapBox.width)).toBe(390);
-  expect(mapBox.y).toBeLessThan(listBox.y);
+  const rowBox = (await page.getByTestId('result').first().boundingBox())!;
+  expect(steps.y).toBeLessThan(mapBox.y);
+  expect(mapBox.y).toBeLessThan(rowBox.y);
+  expect(Math.round(mapBox.width)).toBe(358);
   await expect(page.getByTestId('care-plan-map')).toHaveAttribute('data-step-sites', '4');
-  // The step bar stays: the next need is one tap away from the results too.
+  await page.getByTestId('next-need').scrollIntoViewIfNeeded();
   await expect(page.getByTestId('next-need')).toBeVisible();
   expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
-
-  await page.getByTestId('view-chat').tap();
-  await expect(map).toBeHidden();
-  await expect(page.getByTestId('results-update')).toBeVisible();
 });
 
 test('details and the emergency question fit a phone', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Not safe at home' }).click();
   const popup = page.getByTestId('emergency-popup');
-  await expect(popup).toBeVisible();
+  await expect(popup).toBeVisible({ timeout: 10_000 }); // once the agent agrees
   const call = (await popup.getByRole('link', { name: /Call 988/ }).boundingBox())!;
   expect(call.height).toBeGreaterThanOrEqual(44);
   expect(call.width).toBeGreaterThan(280); // a call button spans the popup
   expect(await smallTargets(page, '[data-testid="emergency-popup"]')).toEqual([]);
   expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
   await popup.getByRole('button', { name: 'Yes, I am in danger' }).tap();
+  // It comes with the U-0 search the held tap starts: after two scripted delays.
   const danger = page.getByTestId('emergency-popup');
-  await expect(danger).toContainText('If you are in danger, call now.');
+  await expect(danger).toContainText('If you are in danger, call now.', { timeout: 10_000 });
   await danger.getByRole('button', { name: 'Continue to results' }).tap();
 
-  await page.getByTestId('view-results').tap();
   const row = page.getByTestId('result').first();
-  await row.getByRole('button', { name: 'Details' }).tap();
+  await row.getByTestId('result-open').tap();
   await expect(row.getByTestId('result-details')).toBeVisible();
-  expect(await smallTargets(page, '[data-testid="results-list"]')).toEqual([]);
+  expect(await smallTargets(page, LIST)).toEqual([]);
   expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
 });
 test('follow-up questions fit a phone', async ({ page }) => {
@@ -140,10 +127,10 @@ test('follow-up questions fit a phone', async ({ page }) => {
 test('new chat is one tap on a phone', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'The veteran' }).click();
-  await expect(page.getByTestId('results-update')).toBeVisible();
-  await page.getByTestId('view-results').tap();
+  await page.getByTestId('result-open').first().tap();
   await page.getByTestId('result-add').first().tap();
   await expect(page.getByTestId('plan-count')).toHaveText('1');
+  await page.getByTestId('care-plan-sheet').getByRole('button', { name: 'Close' }).tap();
   expect(await smallTargets(page, 'header')).toEqual([]);
   await page.getByTestId('new-chat').tap();
   await expect(page.getByTestId('starters')).toBeVisible();
@@ -159,9 +146,8 @@ test('nothing scrolls sideways at 320', async ({ page }) => {
   expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
   await page.getByTestId('ask-place').getByRole('textbox').fill('99201');
   await page.getByTestId('ask-place').getByRole('button', { name: 'Search here' }).tap();
-  await expect(page.getByTestId('results-update')).toHaveCount(1);
+  await expect(page.getByTestId('results-active')).toBeVisible();
   expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
-  await page.getByTestId('view-results').tap();
   await expect(page.getByTestId('map-pane')).toBeVisible();
   await expect(page.getByTestId('result').first()).toBeVisible();
   expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);

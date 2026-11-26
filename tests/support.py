@@ -71,8 +71,12 @@ class Session:
         qid = next(q for q, item in followups.items() if values[0] in [c["value"] for c in item["choices"]])
         return await self.tap({"kind": "followup", "question_id": qid, "picked": list(values)})
 
-    async def act(self, **action: Any) -> dict[str, Any]:
-        self.result = await self.graph.ainvoke({"actions": [action]}, self.config)
+    async def act(self, care_plan: dict[str, Any] | None = None, **action: Any) -> dict[str, Any]:
+        """A card action. `care_plan`: the page's copy of the plan, sent with it, as AG-UI does."""
+        state: dict[str, Any] = {"actions": [action]}
+        if care_plan is not None:
+            state["care_plan"] = care_plan
+        self.result = await self.graph.ainvoke(state, self.config)
         return self.result
 
     async def next_need(self) -> dict[str, Any]:

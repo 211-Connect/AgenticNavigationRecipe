@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from math import asin, cos, radians, sin, sqrt
 from typing import Any
-from urllib.parse import quote_plus
+from urllib.parse import parse_qsl, quote_plus, urlsplit
 
 from sune import (
     SENSITIVE_CODES,
@@ -22,7 +22,7 @@ from sune import (
     need_label,
     needs_place,
 )
-from v2_client import Answer, Hit, SearchResponse
+from v2_client import Answer, Hit, SearchParams, SearchResponse
 
 from .contract import Action
 
@@ -31,7 +31,27 @@ URGENCY_ORDER = ["U-0", "U-1", "U-2", "U-3", "U-4", "U-X"]
 SENDABLE = ("model", "answer")
 MAX_CANDIDATES = 9
 #: Hits kept per need across searches: the pool the agent's list is drawn from.
-MAX_POOL = 24
+MAX_POOL = 60
+#: Services one "next page" adds to the end of a list: the page the person sees is 10.
+SHOW_MORE = 10
+
+
+def params_from_url(url: str, next_page: bool = False) -> SearchParams:
+    """The parameters of a search, read back from its URL: the same search again, or its
+    next page. Tenant and locale are the client's own and are left out."""
+    q = dict(parse_qsl(urlsplit(url).query))
+    split = lambda key: tuple(v for v in q.get(key, "").split(",") if v)  # noqa: E731
+    lng_lat = tuple(float(v) for v in q["coords"].split(",")) if q.get("coords") else None
+    page = int(q.get("page") or 1)
+    return SearchParams(
+        query=q.get("query"), needs=split("needs"), passed_needs=split("passed_needs"),
+        urgency=q.get("urgency"), clarify=q.get("clarify"),  # type: ignore[arg-type]
+        coords=lng_lat if lng_lat and len(lng_lat) == 2 else None,  # type: ignore[arg-type]
+        region=split("region"), distance=int(q["distance"]) if q.get("distance") else None,
+        sort=q.get("sort"),  # type: ignore[arg-type]
+        limit=int(q["limit"]) if q.get("limit") else None,
+        page=page + 1 if next_page else (page if q.get("page") else None),
+    )
 
 
 def _note(item: CodeDetail, turn: int) -> CodeNote:
@@ -79,7 +99,9 @@ def apply_update(plan: CarePlan, update: CarePlanUpdate, turn: int) -> CarePlan:
         if text.strip() and text.strip().lower() not in known:
             plan.case_notes.append(CaseNote(text=text.strip(), turn=turn))
             known.add(text.strip().lower())
-    if update.place and (update.place.label or update.place.zip):
+    # A place already found (a Region, with its outline) is kept: the model naming it again
+    # must not trade it for a bare label.
+    if update.place and (update.place.label or update.place.zip) and not (plan.place and plan.place.region):
         zip_code = (update.place.zip or "").strip()
         plan.place = Place(
             label=update.place.label or zip_code,
@@ -119,7 +141,8 @@ def refocus(plan: CarePlan) -> CarePlan:
     current = next((n for n in own if n.code == plan.focus and n.status == "active"), None)
     if current is not None and waiting:
         best = min(waiting, key=rank)
-        if best.urgency in PREEMPTS and rank(best) < rank(current):
+        pinned = plan.focus_pinned and not (plan.danger and best.code.startswith("N-SAF"))
+        if not pinned and best.urgency in PREEMPTS and rank(best) < rank(current):
             current.status = "waiting"
             current = None
     if current is None:
@@ -152,6 +175,7 @@ def advance(plan: CarePlan) -> CarePlan:
     if need is not None:
         need.status = "done"
     plan.focus = None
+    plan.focus_pinned = False
     return refocus(plan)
 
 

@@ -9,6 +9,8 @@ const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 3123);
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
+  // The scripted model waits on purpose (OFFLINE_*_DELAY_MS below), several times a turn.
+  expect: { timeout: 10_000 },
   fullyParallel: false,
   workers: 1,
   reporter: [['list']],

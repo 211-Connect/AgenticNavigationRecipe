@@ -144,10 +144,13 @@ class Action(BaseModel):
     `add`, `dismiss`, `remove` and `pick_location` (one location of a service offered at
     several) are applied by code: no LLM call, no V2 call.
     `next_need` closes the active need and starts the next one; `skip_place` searches the
-    active need without a place. Both start the agent, with no ack and no triage.
+    active need without a place; `focus_need` makes a waiting need the active one, because
+    the person picked it. All three start the agent, with no ack and no triage.
+    `show_more` asks V2 for the next page of the active need's search and adds what is new
+    to the end of its list, in code: no model call.
     """
 
-    type: Literal["add", "dismiss", "remove", "next_need", "skip_place", "pick_location"]
+    type: Literal["add", "dismiss", "remove", "next_need", "skip_place", "pick_location", "focus_need", "show_more"]
     resource_id: str = ""
     need_code: str | None = None
 
