@@ -116,6 +116,7 @@ async def test_the_read_step_sends_the_needs_tool_and_denies_data_collection(wir
         assert body["model"] == "test/model"
         assert body["provider"] == PROVIDER
         assert body["session_id"] == wire.thread
+        assert body["cache_control"] == {"type": "ephemeral"}
         assert "order" not in body["provider"]
     # The vocabulary is in the prompt, and the tool closes the need code to the pinned list.
     assert "N-FOD-02: Food Stamps and WIC" in read["messages"][0]["content"]

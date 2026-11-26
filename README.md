@@ -295,8 +295,10 @@ latency guide:
   **not** cached automatically. A request must carry `cache_control`, either one top-level
   `cache_control` field (OpenRouter then marks the last cacheable block) or markers on up to
   four content blocks. The default lifetime is 5 minutes (`"ttl": "1h"` extends it), and
-  prompts under the model's minimum (512 tokens on Sonnet 5.5) are never cached. Step 1 does
-  not send `cache_control` yet. `session_id` and `preferred_max_latency` are sent.
+  prompts under the model's minimum (512 tokens on Sonnet 5.5) are never cached. Every call
+  sends the top-level `cache_control: {type: "ephemeral"}`; a provider that caches on its
+  own ignores it (checked live on DeepSeek). `session_id` and `preferred_max_latency` are
+  sent too.
 
 ### What changes from today's guarantees
 

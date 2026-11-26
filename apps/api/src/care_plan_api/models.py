@@ -29,6 +29,9 @@ from .settings import Settings
 #: call. Seconds, at the 90th percentile of the provider's last 5 minutes.
 PREFERRED_MAX_LATENCY = {"p90": 2.5}
 
+#: OpenRouter's automatic prompt caching (5 minutes by default).
+CACHE_CONTROL = {"type": "ephemeral"}
+
 #: What a scripted ack says when its scenario has none.
 CANNED_ACK = "Thank you for telling me. I am looking for help for you now."
 
@@ -80,6 +83,10 @@ class OpenRouterModel:
             # Conversation text reaches OpenRouter and the provider it routes to, so ask
             # for providers that do not collect it. That leaves fewer providers; it stays.
             "provider": {"data_collection": "deny", "preferred_max_latency": PREFERRED_MAX_LATENCY},
+            # Anthropic models are cached only when asked: one top-level marker, and
+            # OpenRouter puts the breakpoint on the last cacheable block. Providers that
+            # cache on their own ignore it.
+            "cache_control": CACHE_CONTROL,
         }
         thread = (config.get("configurable") or {}).get("thread_id")
         if thread:
