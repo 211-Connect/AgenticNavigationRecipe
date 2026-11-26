@@ -44,6 +44,15 @@ const PURPOSE: Record<string, string> = {
   place_outline: 'Area outline (Regions)',
 };
 
+/** Which grain a fact lives at: the whole conversation, or one need. */
+function Grain({ kind }: { kind: 'session' | 'need' }) {
+  return (
+    <Badge className="border-dashed font-normal text-muted-foreground" data-testid={`grain-${kind}`}>
+      {kind === 'session' ? 'Whole conversation' : 'Per need'}
+    </Badge>
+  );
+}
+
 const STATUS: Record<string, string> = { active: 'Now', waiting: 'Up next', done: 'Done' };
 
 function V2Calls({ calls }: { calls: V2Call[] }) {
@@ -85,10 +94,6 @@ export function CarePlanCard() {
   const { plan, calls, act, running } = useCarePlan();
   const [copied, setCopied] = useState(false);
   const { own, guessed } = splitNeeds(plan);
-  const about = [plan?.stance_direction, plan?.stance_relationship, ...(plan?.characteristics ?? [])].filter(
-    (note): note is CodeNote => Boolean(note),
-  );
-  const barriers = own.flatMap((need) => need.barriers ?? []);
   const notes = plan?.case_notes ?? [];
 
   const copy = async () => {
@@ -96,6 +101,10 @@ export function CarePlanCard() {
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
+
+  const direction = plan?.stance_direction;
+  const relationship = plan?.stance_relationship;
+  const traits = plan?.characteristics ?? [];
 
   return (
     <aside aria-label="Care plan" className="flex flex-col gap-4" data-testid="care-plan">
@@ -107,70 +116,122 @@ export function CarePlanCard() {
         </Button>
       </div>
 
-      {(plan?.place?.label || plan?.place_declined) && (
-        <p className="text-sm" data-testid="plan-place">
-          <span className="font-semibold">Area: </span>
-          {plan?.place?.label ?? 'not given (searching without a place)'}
-          {plan?.place?.region?.length ? <span className="text-xs text-muted-foreground"> · {plan.place.region.join(', ')}</span> : null}
-        </p>
-      )}
-
       {own.length === 0 && (
         <p className="rounded-lg border border-dashed border-border p-3 text-sm text-muted-foreground">
           Describe a situation in the chat. The needs the agent hears appear here, with the services you add.
         </p>
       )}
 
-      <ul className="flex flex-col gap-3">
-        {own.map((need) => (
-          <li key={need.code} className="rounded-lg border border-border p-3" data-testid="plan-need" data-need={need.code}>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <h3 className="text-sm font-semibold">{need.label}</h3>
-              <Badge className={urgencyTone(need.urgency)}>{URGENCY_LABELS[need.urgency ?? 'U-X']}</Badge>
-              <Echo echo={need.intent} what="need" />
-              {need.status && (
-                <Badge className={need.status === 'active' ? 'border-brand text-brand' : 'font-normal text-muted-foreground'} data-testid="need-status">
-                  {STATUS[need.status]}
-                </Badge>
-              )}
+      {/* The searcher: one for the whole conversation, whatever the need. */}
+      {(direction || relationship || traits.length > 0 || plan?.place?.label || plan?.place_declined) && (
+        <section aria-labelledby="plan-person" className="flex flex-col gap-2 rounded-lg border border-border p-3 text-sm" data-testid="plan-person">
+          <div className="flex items-center justify-between gap-2">
+            <h3 id="plan-person" className="font-semibold">The person</h3>
+            <Grain kind="session" />
+          </div>
+          {(direction || relationship) && (
+            <div data-testid="plan-stance">
+              <p className="text-xs font-medium text-muted-foreground">Stance: who is searching, and for whom</p>
+              <p>
+                {[relationship?.label, direction?.label].filter(Boolean).join(' · ')}
+              </p>
             </div>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {need.code}
-              {need.origin === 'answer' && ' · you picked this'}
-            </p>
-            {(need.resources ?? []).length === 0 ? (
-              <p className="mt-2 text-xs text-muted-foreground">No service added yet.</p>
-            ) : (
-              <ul className="mt-2 flex flex-col gap-1.5">
-                {(need.resources ?? []).map((resource) => (
-                  <li
-                    key={resource.id}
-                    className="flex items-start justify-between gap-2 rounded-md bg-muted p-2 text-sm"
-                    data-testid="plan-resource"
-                  >
-                    <span className="min-w-0">
-                      <span className="block font-medium">{resource.name}</span>
-                      {resource.phone && <span className="block text-xs text-muted-foreground">{resource.phone}</span>}
-                      {(resource.matched_needs ?? []).length > 1 && (
-                        <span className="block text-xs text-muted-foreground">Covers more than one of your needs</span>
-                      )}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${resource.name} from ${need.label}`}
-                      disabled={running}
-                      onClick={() => act({ type: 'remove', resource_id: resource.id, need_code: need.code })}
-                      className="-my-1 -mr-1 flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-white focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-50 md:m-0 md:size-7"
-                    >
-                      <Trash2 className="size-3.5" aria-hidden="true" />
-                    </button>
-                  </li>
-                ))}
+          )}
+          {traits.length > 0 && (
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">Eligibility factors: about the person the help is for, for every need</p>
+              <ul className="mt-1 flex flex-wrap gap-1.5" data-testid="coming-soon">
+                {traits.map((note) => (<CodeChip key={`${note.code}-${note.value}`} note={note} />))}
               </ul>
-            )}
-          </li>
-        ))}
-      </ul>
+            </div>
+          )}
+          {(plan?.place?.label || plan?.place_declined) && (
+            <p data-testid="plan-place">
+              <span className="text-xs font-medium text-muted-foreground">Area: </span>
+              {plan?.place?.label ?? 'not given (searching without a place)'}
+              {plan?.place?.region?.length ? <span className="text-xs text-muted-foreground"> · {plan.place.region.join(', ')}</span> : null}
+            </p>
+          )}
+          {(direction || relationship || traits.length > 0) && (
+            <p className="text-xs text-muted-foreground">Recorded from the conversation; V2 does not read stance or eligibility yet.</p>
+          )}
+        </section>
+      )}
+
+      {/* Each need carries its own urgency and barriers. */}
+      {own.length > 0 && (
+        <section aria-labelledby="plan-needs" className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <h3 id="plan-needs" className="text-sm font-semibold">Needs</h3>
+            <Grain kind="need" />
+          </div>
+          <ul className="flex flex-col gap-3">
+            {own.map((need) => (
+              <li key={need.code} className="flex flex-col gap-2 rounded-lg border border-border p-3" data-testid="plan-need" data-need={need.code}>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h4 className="text-sm font-semibold">{need.label}</h4>
+                  <Echo echo={need.intent} what="need" />
+                  {need.status && (
+                    <Badge className={need.status === 'active' ? 'border-brand text-brand' : 'font-normal text-muted-foreground'} data-testid="need-status">
+                      {STATUS[need.status]}
+                    </Badge>
+                  )}
+                  <span className="text-xs text-muted-foreground">
+                    {need.code}
+                    {need.origin === 'answer' && ' · you picked this'}
+                  </span>
+                </div>
+                <dl className="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1 text-sm">
+                  <dt className="text-xs text-muted-foreground">Urgency</dt>
+                  <dd className="flex flex-wrap items-center gap-1.5" data-testid="need-urgency">
+                    <Badge className={urgencyTone(need.urgency)}>{URGENCY_LABELS[need.urgency ?? 'U-X']}</Badge>
+                    <span className="text-xs text-muted-foreground">{need.urgency ?? 'U-X'} · for this need only</span>
+                    <Echo echo={need.urgency_intent} what="urgency" />
+                  </dd>
+                  {(need.barriers ?? []).length > 0 && (
+                    <>
+                      <dt className="text-xs text-muted-foreground">Barriers</dt>
+                      <dd>
+                        <ul className="flex flex-wrap gap-1.5" data-testid="need-barriers">
+                          {(need.barriers ?? []).map((note, i) => (<CodeChip key={`${note.code}-${i}`} note={note} />))}
+                        </ul>
+                      </dd>
+                    </>
+                  )}
+                </dl>
+                {(need.resources ?? []).length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No service added yet.</p>
+                ) : (
+                  <ul className="flex flex-col gap-1.5">
+                    {(need.resources ?? []).map((resource) => (
+                      <li key={resource.id} className="flex items-start justify-between gap-2 rounded-md bg-muted p-2 text-sm" data-testid="plan-resource">
+                        <span className="min-w-0">
+                          <span className="block font-medium">{resource.name}</span>
+                          {resource.location_name && <span className="block text-xs text-muted-foreground">{resource.location_name}</span>}
+                          {resource.phone && <span className="block text-xs text-muted-foreground">{resource.phone}</span>}
+                          {resource.virtual && <span className="block text-xs text-muted-foreground">Virtual: no location to visit</span>}
+                          {(resource.matched_needs ?? []).length > 1 && (
+                            <span className="block text-xs text-muted-foreground">Covers more than one of your needs</span>
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${resource.name} from ${need.label}`}
+                          disabled={running}
+                          onClick={() => act({ type: 'remove', resource_id: resource.id, need_code: need.code })}
+                          className="-my-1 -mr-1 flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-white focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-50 md:m-0 md:size-7"
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {guessed.length > 0 && (
         <section aria-label="What the search service guessed" className="text-sm">
@@ -186,23 +247,15 @@ export function CarePlanCard() {
         </section>
       )}
 
-      {(about.length > 0 || barriers.length > 0) && (
-        <section aria-label="About the person" className="text-sm">
-          <h3 className="flex items-center gap-2 font-semibold">
-            Also heard
-            <Badge className="border-dashed font-normal text-muted-foreground">coming soon: not sent to V2 yet</Badge>
-          </h3>
-          <ul className="mt-1.5 flex flex-wrap gap-1.5" data-testid="coming-soon">
-            {about.map((note) => (<CodeChip key={`${note.code}-${note.value}`} note={note} />))}
-            {barriers.map((note, i) => (<CodeChip key={`${note.code}-${i}`} note={note} />))}
-          </ul>
-        </section>
-      )}
-
       {notes.length > 0 && (
-        <section aria-label="Case notes" className="text-sm">
-          <h3 className="font-semibold">Case notes</h3>
-          <p className="text-xs text-muted-foreground">Kept in this session only. Never sent to search.</p>
+        <section aria-labelledby="plan-notes" className="text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <h3 id="plan-notes" className="font-semibold">Case notes</h3>
+            <Grain kind="session" />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            What no code holds. Kept for the whole conversation, not filed under one need. Never sent to search.
+          </p>
           <ul className="mt-1.5 list-disc pl-5" data-testid="case-notes">
             {notes.map((note) => (<li key={note.text}>{note.text}</li>))}
           </ul>

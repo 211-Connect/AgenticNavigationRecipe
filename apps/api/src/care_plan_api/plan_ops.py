@@ -201,19 +201,28 @@ def resource_from_hit(hit: Hit, origin: tuple[float, float] | None = None) -> Re
     location = src.get("location") or {}
     point = (location.get("point") or {}).get("coordinates") or []
     coords = (float(point[0]), float(point[1])) if len(point) == 2 else None
-    address = _address(location.get("physical_address"))
+    physical = location.get("physical_address") or {}
+    address = _address(physical)
+    virtual = str(physical.get("type") or "").lower() == "virtual"
+    note = " ".join(str(location.get("description") or "").split())[:160] or None
     destination = f"{coords[1]},{coords[0]}" if coords else quote_plus(address or "")
     service = src.get("service") or {}
+    organization = (src.get("organization") or {}).get("name")
+    key_parts = [" ".join(str(p or "").lower().split()) for p in (service.get("name"), organization)]
     return Resource(
         id=hit.id,
         name=src.get("name") or service.get("name") or "Service",
-        organization=(src.get("organization") or {}).get("name"),
+        organization=organization,
         description=src.get("summary") or src.get("description") or service.get("description"),
         phone=src.get("phone"),
         website=src.get("url"),
         email=src.get("email"),
         address=address,
         coords=coords,
+        virtual=virtual,
+        location_name=location.get("name"),
+        service_key="|".join(key_parts) if all(key_parts) else None,
+        location_note=note if virtual else None,
         schedule=src.get("schedule"),
         minimum_age=src.get("minimum_age"),
         maximum_age=src.get("maximum_age"),
@@ -279,6 +288,12 @@ def apply_action(plan: CarePlan, action: Action) -> CarePlan:
         for need in plan.needs:
             need.candidates = [c for c in need.candidates if c.id != rid]
             need.shown = [i for i in need.shown if i != rid]
+        return plan
+    if action.type == "pick_location":
+        for need in plan.needs:
+            found = next((c for c in need.candidates if c.id == rid), None)
+            if found and found.service_key and action.need_code in (None, need.code):
+                need.picked[found.service_key] = rid
         return plan
     targets = [n for n in plan.needs if action.need_code in (None, n.code)]
     for need in targets:

@@ -420,6 +420,29 @@ the pool; it does not wipe it.
 - The active need's list is on top, numbered; the map's circles carry the same numbers.
   Needs that wait are named; needs that are done fold away, their lists still usable.
 
+### One service, several locations
+
+V2 returns one hit per location (a service at location), and in this data each location
+has its own `service_id`. Code groups them by service name and organization
+(`Resource.service_key`): the list shows one row per service, with the location the
+person picked, else the closest one (from a street address), else the agent's.
+
+- The row says "Offered at 3 locations" and picks one with a tap (`pick_location`, a card
+  action: no model call). Add adds the location shown.
+- On the map, the shown location is the dark numbered pin; the service's other locations are
+  light pins with the same number. Hovering a pin labels it and lights its row (and a row
+  lights its pin); its popup adds it, or "Use this location".
+- The agent reads one entry per service with its `locations`, and can ask "Which one is
+  easiest for you to get to?" with each location's id as a choice's value; code picks
+  the tapped one.
+
+### Virtual services
+
+A hit whose `location.physical_address.type` is `virtual` has no address and no point:
+online, by phone, or at a private location. Its row says **Virtual: no location to visit,
+so it is not on the map**, has no Directions, and the map says how many on the list it
+cannot show. The model is told, so it can say "this one is by phone".
+
 The `show_resources` call still carries the OpenUI carousel below, for a client that wants
 cards in the chat; this page does not draw it there.
 
@@ -476,6 +499,15 @@ with the zoom, popup card, zoom buttons, legend and search-area outline (`#2563e
 - What the map shows is a pure function of the shared state (`apps/web/src/lib/map-data.ts`).
 
 The care plan and case notes are folded away: **Plan and notes** in the header opens them.
+It shows each fact at its grain:
+
+| Grain | What | Where in the care plan |
+| --- | --- | --- |
+| Whole conversation | Stance (who is searching, for whom), eligibility factors (characteristics), the area, case notes | `care_plan.stance_*`, `characteristics`, `place`, `case_notes` |
+| Per need | Urgency, barriers, status, services added | `care_plan.needs[].urgency`, `barriers`, `status`, `resources` |
+
+Case notes are at the conversation grain today: not filed under a need. Filing them under
+needs is step 4 of the plan above.
 
 ## Phone first
 

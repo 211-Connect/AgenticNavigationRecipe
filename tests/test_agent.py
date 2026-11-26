@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
@@ -535,3 +536,47 @@ async def test_present_plan_reorders_and_trims_the_list():
     assert s.plan.need("N-HOU-02").shown == ["fixture-004", "fixture-002"]
     # The pool keeps the rest: the agent can put one back later.
     assert len(s.plan.need("N-HOU-02").candidates) == 4
+
+
+async def test_a_virtual_service_says_so_and_has_no_pin_or_directions():
+    s = await play("vague")
+    online = next(c for c in s.plan.need("N-FOD-01").candidates if c.id == "fixture-031")
+    assert online.virtual is True and online.coords is None and online.address is None
+    assert online.directions_url is None
+    assert online.location_note == "Services by phone and online only."
+    # The model is told, so it can say "this one is by phone".
+    results = [m.content for m in (await s.state())["scratch"] if m.type == "tool" and "fixture-031" in m.content]
+    assert '"virtual": true' in results[0]
+    # A service with a place is not marked.
+    assert not s.plan.need("N-FOD-01").candidates[0].virtual
+
+
+async def test_one_service_at_several_locations_is_one_entry_with_its_locations():
+    s = Session()
+    await s.say(user_text("wic"))
+    await s.say("98101")
+    need = s.plan.need("N-FOD-02")
+    clinics = [c for c in need.candidates if c.name == "WIC Clinic"]
+    assert [c.id for c in clinics] == ["fixture-020", "fixture-024"]
+    assert clinics[0].service_key == clinics[1].service_key == "wic clinic|example health district"
+    # The model reads one service with two locations, so it can ask which is easiest.
+    result = next(m.content for m in (await s.state())["scratch"] if m.type == "tool" and "fixture-024" in m.content)
+    entry = next(e for e in json.loads(result)["services"] if e["name"] == "WIC Clinic")
+    assert [loc["id"] for loc in entry["locations"]] == ["fixture-020", "fixture-024"]
+
+
+async def test_picking_a_location_costs_no_model_call_and_a_tapped_location_picks_too():
+    s = Session()
+    await s.say(user_text("wic"))
+    await s.say("98101")
+    steps, calls = s.model.steps, len(s.calls())
+    await s.act(type="pick_location", resource_id="fixture-024", need_code="N-FOD-02")
+    assert s.plan.need("N-FOD-02").picked == {"wic clinic|example health district": "fixture-024"}
+    assert (s.model.steps, len(s.calls())) == (steps, calls)
+    # The same through the agent's follow-up: a tap on a location id picks it in code.
+    s.model._turns["taps:fixture-020"] = {"taps": ["fixture-020"], "steps": [[call("present_plan", message="Ok.", service_ids=[])]]}
+    followups = dict((await s.state()).get("followups") or {})
+    followups["fq-9"] = {"id": "fq-9", "stem": "Which one is easiest for you to get to?", "multi": False,
+                         "choices": [{"label": "Olympia", "value": "fixture-020"}, {"label": "Seattle", "value": "fixture-024"}]}
+    await s.tap({"kind": "followup", "question_id": "fq-9", "picked": ["fixture-020"]}, followups=followups)
+    assert s.plan.need("N-FOD-02").picked == {"wic clinic|example health district": "fixture-020"}

@@ -18,7 +18,8 @@ export interface UiContract {
 /**
  * A tap on a card.
  *
- * `add`, `dismiss` and `remove` are applied by code: no LLM call, no V2 call.
+ * `add`, `dismiss`, `remove` and `pick_location` (one location of a service offered at
+ * several) are applied by code: no LLM call, no V2 call.
  * `next_need` closes the active need and starts the next one; `skip_place` searches the
  * active need without a place. Both start the agent, with no ack and no triage.
  *
@@ -28,7 +29,7 @@ export interface UiContract {
 export interface Action {
   need_code?: string | null;
   resource_id?: string;
-  type: 'add' | 'dismiss' | 'remove' | 'next_need' | 'skip_place';
+  type: 'add' | 'dismiss' | 'remove' | 'next_need' | 'skip_place' | 'pick_location';
 }
 /**
  * V2's emergency question (the `ask_emergency` card). Stem, options and hotlines are V2's own.
@@ -155,6 +156,8 @@ export interface Resource {
   distance_miles?: number | null;
   email?: string | null;
   id: string;
+  location_name?: string | null;
+  location_note?: string | null;
   matched_needs?: string[];
   maximum_age?: number | null;
   minimum_age?: number | null;
@@ -162,6 +165,8 @@ export interface Resource {
   organization?: string | null;
   phone?: string | null;
   schedule?: string | null;
+  service_key?: string | null;
+  virtual?: boolean;
   website?: string | null;
 }
 /**
@@ -232,6 +237,9 @@ export interface PlanNeed {
   label: string;
   needs_place?: boolean;
   origin?: 'model' | 'answer' | 'v2_inferred';
+  picked?: {
+    [k: string]: string;
+  };
   query?: string | null;
   resources?: Resource[];
   shown?: string[];

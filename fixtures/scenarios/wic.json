@@ -1,7 +1,7 @@
 {
   "id": "wic",
   "title": "A named program: the WIC office",
-  "proves": "A named program, met at a place: code asks where first. A ZIP code searches near it; \"Search without a place\" searches without one and never asks again.",
+  "proves": "A named program, at a place. One service at two offices: the agent asks which is easiest to reach, and a tap picks it. \"Search without a place\" searches anyway and never asks again.",
   "turns": [
     {
       "user": "Where is the WIC office?",
@@ -56,9 +56,15 @@
         ],
         [
           {
+            "name": "ask_followups",
+            "args": {
+              "program": "root = FollowUps([q1], w)\nq1 = Question(\"The WIC Clinic has two offices. Which one is easiest for you to get to?\", [c1, c2], false)\nc1 = Choice(\"Olympia\", \"fixture-020\")\nc2 = Choice(\"Seattle\", \"fixture-024\")\nw = OwnWords()"
+            }
+          },
+          {
             "name": "present_plan",
             "args": {
-              "message": "Here are WIC offices near you. The WIC clinics come first."
+              "message": "Here are WIC offices near you. The WIC Clinic has two offices: tap the one that is easiest to reach."
             }
           }
         ]
@@ -84,6 +90,22 @@
             "name": "present_plan",
             "args": {
               "message": "Here are WIC offices and related food benefit help. The WIC clinics come first."
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "taps": [
+        "fixture-020"
+      ],
+      "steps": [
+        [
+          {
+            "name": "present_plan",
+            "args": {
+              "message": "Got it: the Olympia office is the one on your list.",
+              "service_ids": []
             }
           }
         ]

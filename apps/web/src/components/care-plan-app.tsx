@@ -17,6 +17,7 @@ import { ResultsList } from '@/components/results-list';
 import { ResultsUpdate, ShowResultsContext } from '@/components/results-update';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { HighlightProvider } from '@/lib/highlight';
 import { listOf, splitNeeds } from '@/lib/plan';
 import { STARTERS } from '@/lib/starters';
 import { AGENT_ID, CarePlanProvider, useCarePlan } from '@/lib/use-care-plan';
@@ -297,6 +298,7 @@ export function CarePlanApp() {
     >
       <CarePlanProvider>
         <ShowResultsContext.Provider value={showResults}>
+        <HighlightProvider>
         <AgentUi />
         <div className="mx-auto flex h-dvh max-w-[96rem] flex-col pt-[env(safe-area-inset-top)]">
           <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2 md:py-3">
@@ -360,6 +362,7 @@ export function CarePlanApp() {
             </div>
           </div>
         </div>
+        </HighlightProvider>
         </ShowResultsContext.Provider>
       </CarePlanProvider>
     </CopilotKitProvider>

@@ -16,15 +16,28 @@ const LAYER = {
   step: 'care-plan-sites-step',
   active: 'care-plan-sites-active',
   rank: 'care-plan-sites-rank',
+  alt: 'care-plan-sites-alt',
 } as const;
 /** A step's circle with its number on the list, drawn like Norse's count circles. */
 const RANK_IMAGE = 'care-plan-rank';
 const RANK_RADIUS_PX = 10;
 const HAS_RANK: ExpressionSpecification = ['>', ['get', 'rank'], 0];
-export const HIT_LAYERS = [LAYER.step, LAYER.plan];
+/** A circle under a number: invisible to the eye, still found by a hit test. */
+const HIT_OPACITY = 0.01;
+export const HIT_LAYERS = [LAYER.step, LAYER.alt, LAYER.plan];
 
 /** Circle radius by zoom: small when zoomed out, so density shows instead of a blot. */
-const RADIUS: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 5, 3, 8, 4.5, 11, 7.5, 14, 10];
+const RADIUS_STOPS: [number, number][] = [[5, 3], [8, 4.5], [11, 7.5], [14, 10]];
+const RADIUS: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], ...RADIUS_STOPS.flat()];
+
+/**
+ * A radius by zoom whose value at each stop may depend on the feature. MapLibre takes
+ * `['zoom']` only as the input of a top-level interpolate, so the feature's own case goes
+ * inside each stop, never around the curve (Norse's byZoom). A layer with the zoom nested
+ * is refused, silently, and with it every hit test on its circles.
+ */
+const radiusBy = (atStop: (radius: number) => ExpressionSpecification | number): ExpressionSpecification =>
+  ['interpolate', ['linear'], ['zoom'], ...RADIUS_STOPS.flatMap(([zoom, radius]) => [zoom, atStop(radius)])] as ExpressionSpecification;
 /** Light circles are see-through zoomed out, so where they overlap reads darker. */
 const SUBTLE_OPACITY: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 5, 0.55, 9, 1];
 const SUBTLE_RING: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 5, 0.5, 8, 1];
@@ -61,11 +74,13 @@ export function palette() {
     primary: hex(primary),
     /** A circle outside the list: the primary, halfway to white. */
     subtle: hex(mix(primary, [255, 255, 255], 0.5)),
+    /** A number on a light circle: the primary, nearly halfway to black (Norse). */
+    onSubtle: hex(mix(primary, [0, 0, 0], 0.45)),
   };
 }
 
 function bestRank(site: MapSite): number {
-  const best = Math.min(...site.services.map((s) => (s.tone === 'step' && s.rank ? s.rank : Infinity)));
+  const best = Math.min(...site.services.map((s) => (s.tone !== 'plan' && s.rank ? s.rank : Infinity)));
   return Number.isFinite(best) ? best : 0;
 }
 
@@ -88,7 +103,7 @@ export const toFeatures = (sites: MapSite[]): GeoJSON.FeatureCollection<GeoJSON.
  * Draws a numbered circle at the screen's pixel density: a ring outside the radius, as a
  * circle layer draws its stroke, and the number centred on its own ink (Norse drawCountImage).
  */
-function drawRank(rank: number, fill: string) {
+function drawRank(rank: number, fill: string, ringColor = '#ffffff', textColor = '#ffffff') {
   const ratio = Math.min(3, Math.max(1, Math.ceil(window.devicePixelRatio)));
   const ring = LIST_RING_PX;
   const size = 2 * Math.ceil(RANK_RADIUS_PX + ring + 1);
@@ -103,26 +118,29 @@ function drawRank(rank: number, fill: string) {
   context.fillStyle = fill;
   context.fill();
   context.lineWidth = ring;
-  context.strokeStyle = '#ffffff';
+  context.strokeStyle = ringColor;
   context.stroke();
   const text = rank > 99 ? '99+' : String(rank);
   context.font = `600 ${rank > 9 ? 9.5 : 11}px ${getComputedStyle(document.body).fontFamily}`;
   context.textAlign = 'center';
   context.textBaseline = 'alphabetic';
-  context.fillStyle = '#ffffff';
+  context.fillStyle = textColor;
   const metrics = context.measureText(text);
   context.fillText(text, center, center + (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2);
   return { image: context.getImageData(0, 0, canvas.width, canvas.height), pixelRatio: ratio };
 }
 
 const withImages = new WeakSet<MapLibreMap>();
-function provideRankImages(map: MapLibreMap, fill: string) {
+function provideRankImages(map: MapLibreMap, colors: { primary: string; subtle: string; onSubtle: string }) {
   if (withImages.has(map)) return;
   withImages.add(map);
   map.on('styleimagemissing', ({ id }: { id: string }) => {
-    const [prefix, value] = id.split('/');
+    const [prefix, tone, value] = id.split('/');
     if (prefix !== RANK_IMAGE || map.hasImage(id)) return;
-    const drawn = drawRank(Number(value), fill);
+    // Another location: the light circle with a primary ring, and its number dark on it.
+    const drawn = tone === 'alt'
+      ? drawRank(Number(value), colors.subtle, colors.primary, colors.onSubtle)
+      : drawRank(Number(value), colors.primary);
     if (drawn) map.addImage(id, drawn.image, { pixelRatio: drawn.pixelRatio });
   });
 }
@@ -135,7 +153,7 @@ export function setSites(map: MapLibreMap, sites: MapSite[]) {
     return;
   }
   const colors = palette();
-  provideRankImages(map, colors.primary);
+  provideRankImages(map, colors);
   map.addSource(SITES, { type: 'geojson', data });
   map.addSource(ACTIVE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   // The plan below, this step's options above it, the active circle above all.
@@ -151,33 +169,39 @@ export function setSites(map: MapLibreMap, sites: MapSite[]) {
     paint: {
       'circle-color': colors.primary, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': LIST_RING_PX,
       // A numbered site's circle stays for hit tests, see-through under its number.
-      'circle-radius': ['case', HAS_RANK, RANK_RADIUS_PX, RADIUS],
-      'circle-opacity': ['case', HAS_RANK, 0, 1],
+      'circle-radius': radiusBy((radius) => ['case', HAS_RANK, RANK_RADIUS_PX, radius]),
+      // Not 0: MapLibre leaves a fully transparent circle out of hit tests.
+      'circle-opacity': ['case', HAS_RANK, HIT_OPACITY, 1],
       'circle-stroke-opacity': ['case', HAS_RANK, 0, 1],
     },
+  });
+  // Other locations of a listed service: light, numbered like their service, under the list's.
+  map.addLayer({
+    id: LAYER.alt, type: 'circle', source: SITES, filter: ['==', ['get', 'tone'], 'alt'],
+    paint: { 'circle-radius': RANK_RADIUS_PX, 'circle-opacity': HIT_OPACITY, 'circle-stroke-opacity': 0, 'circle-color': colors.subtle },
   });
   map.addLayer({
     id: LAYER.active, type: 'circle', source: ACTIVE,
     paint: {
       'circle-color': ['match', ['get', 'tone'], 'step', colors.primary, colors.subtle],
       'circle-stroke-color': ['match', ['get', 'tone'], 'step', '#ffffff', colors.primary],
-      'circle-stroke-width': ['match', ['get', 'tone'], 'step', LIST_RING_PX, 1],
-      'circle-radius': [
+      'circle-stroke-width': ['match', ['get', 'tone'], 'plan', 1, LIST_RING_PX],
+      'circle-radius': radiusBy((radius) => [
         '+',
-        ['case', ['==', ['get', 'tone'], 'step'], RANK_RADIUS_PX, RADIUS],
+        ['case', ['==', ['get', 'tone'], 'plan'], radius, RANK_RADIUS_PX],
         ['case', ['get', 'selected'], SELECTED_GROWTH_PX, HOVER_GROWTH_PX],
-      ],
+      ]),
     },
   });
   // The numbers on top of all: the hovered or selected one grows a halo under its number.
   map.addLayer({
-    id: LAYER.rank, type: 'symbol', source: SITES, filter: ['all', ['==', ['get', 'tone'], 'step'], HAS_RANK],
+    id: LAYER.rank, type: 'symbol', source: SITES, filter: ['all', ['!=', ['get', 'tone'], 'plan'], HAS_RANK],
     layout: {
-      'icon-image': ['concat', RANK_IMAGE, '/', ['to-string', ['get', 'rank']]],
+      'icon-image': ['concat', RANK_IMAGE, '/', ['get', 'tone'], '/', ['to-string', ['get', 'rank']]],
       'icon-allow-overlap': true,
       'icon-ignore-placement': true,
       // Higher keys draw later: number 1 on top.
-      'symbol-sort-key': ['-', 1000, ['get', 'rank']],
+      'symbol-sort-key': ['-', ['case', ['==', ['get', 'tone'], 'step'], 2000, 1000], ['get', 'rank']],
     },
   });
 }
@@ -200,7 +224,7 @@ export function siteAt(map: MapLibreMap, { x, y }: { x: number; y: number }): st
   if (!map.getLayer(LAYER.step)) return null;
   const t = HIT_TOLERANCE_PX;
   const found: MapGeoJSONFeature[] = map.queryRenderedFeatures([[x - t, y - t], [x + t, y + t]], { layers: HIT_LAYERS });
-  const top = found.find((f) => f.layer.id === LAYER.step) ?? found[0];
+  const top = found.find((f) => f.layer.id === LAYER.step) ?? found.find((f) => f.layer.id === LAYER.alt) ?? found[0];
   return (top?.properties.key as string | undefined) ?? null;
 }
 

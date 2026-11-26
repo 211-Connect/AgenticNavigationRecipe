@@ -83,6 +83,11 @@ Follow-up questions, in OpenUI Lang:
     w = OwnWords()
 - Only these components. Question(stem, options, multi): multi is true when several \
 choices can fit. Choice(label, value). OwnWords() is the box for the person's own words.
+- A service on the list offered at several locations comes back with "locations". When \
+the person's place does not settle which one is closest, ask "Which one is easiest for you \
+to get to?" with one Choice per location: its place as the label, its id as the value. A \
+tap picks that location. Do not ask when every location is far apart from the person's area \
+anyway, and never for more than one service at a time.
 - Plain words, short sentences, 2 to 5 choices. Never ask about safety or danger, never \
 write a phone number, never ask about immigration status or identity, never ask what the \
 person already told you. Never ask where the person is or for a ZIP code: code shows its \

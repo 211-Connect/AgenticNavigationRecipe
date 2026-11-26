@@ -437,10 +437,13 @@ def build_graph(
             if not picked:
                 continue
             answers.append(f"{question['stem']} -> {', '.join(labels[v] for v in picked)}")
-            # A choice whose value is a place find_place returned sets the place in code.
+            # A choice whose value is a place find_place returned sets the place in code; one
+            # whose value is a location of a listed service picks that location.
             for value in picked:
                 if value in options:
                     await _set_place(plan, value, options, v2_calls, state.get("turn", 0))
+                elif any(c.id == value for n in plan.needs for c in n.candidates):
+                    plan = apply_action(plan, Action(type="pick_location", resource_id=value))
             tap_values += picked
         return {
             "care_plan": plan.model_dump(),
@@ -687,15 +690,31 @@ def build_graph(
         return messages, dropped
 
     def _services_text(plan: CarePlan, codes: list[str], total: int | None, weak: bool) -> str:
+        """What the model reads back: one entry per service, with its locations when it has
+        several, so it can ask which one is easiest to get to."""
         services: dict[str, dict[str, Any]] = {}
         for code in codes:
             need = plan.need(code)
             for c in need.candidates if need else []:
-                services.setdefault(c.id, {
-                    "id": c.id, "name": c.name, "organization": c.organization,
-                    "covers": c.matched_needs, "about": (c.description or "")[:160],
-                })
-        return json.dumps({"total": total, "weak_match": weak, "services": list(services.values())[:12]})
+                key = c.service_key or c.id
+                entry = services.get(key)
+                place = c.location_name or c.address or ("virtual" if c.virtual else None)
+                if entry is None:
+                    services[key] = {
+                        "id": c.id, "name": c.name, "organization": c.organization,
+                        "covers": c.matched_needs, "about": (c.description or "")[:160],
+                        **({"virtual": True} if c.virtual else {}),
+                        "_locations": [{"id": c.id, "place": place, "miles": c.distance_miles}],
+                    }
+                else:
+                    entry["_locations"].append({"id": c.id, "place": place, "miles": c.distance_miles})
+        out = []
+        for entry in list(services.values())[:12]:
+            locations = entry.pop("_locations")
+            if len(locations) > 1:
+                entry["locations"] = [{k: v for k, v in loc.items() if v is not None} for loc in locations]
+            out.append(entry)
+        return json.dumps({"total": total, "weak_match": weak, "services": out})
 
     async def tools(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         plan = plan_of(state)

@@ -17,10 +17,27 @@ function Location({ address, distance }: { address?: string | null; distance?: n
   );
 }
 
+/** Another location of a listed service: make it the one the list shows. */
+function UseLocation({ service }: { service: MapService }) {
+  const { act, running } = useCarePlan();
+  if (service.tone !== 'alt') return null;
+  return (
+    <button
+      type="button"
+      data-testid="map-popup-use"
+      disabled={running}
+      onClick={() => act({ type: 'pick_location', resource_id: service.id, need_code: service.needCode })}
+      className={cn(buttonVariants({ variant: 'outline' }), 'w-full')}
+    >
+      Use this location
+    </button>
+  );
+}
+
 /** Add, as on the card. A service in the plan already says so. */
 function AddButton({ service }: { service: MapService }) {
   const { act, running } = useCarePlan();
-  if (service.tone !== 'step') return null;
+  if (service.tone === 'plan') return null;
   return (
     <button
       type="button"
@@ -44,12 +61,15 @@ function ServicePopup({ service }: { service: MapService }) {
       </div>
       <Location address={service.address} distance={service.distance} />
       <p className="text-xs text-muted-foreground">
-        {service.tone === 'step'
-          ? `${service.rank ? `#${service.rank} on your list for` : 'An option for'} ${service.needLabel.toLowerCase()}`
-          : `In your plan: ${service.needLabel}`}
+        {service.tone === 'plan'
+          ? `In your plan: ${service.needLabel}`
+          : `${service.rank ? `#${service.rank} on your list for` : 'An option for'} ${service.needLabel.toLowerCase()}`}
+        {service.tone === 'alt' && ' · another location'}
+        {service.tone === 'step' && (service.locations ?? 1) > 1 && ` · 1 of ${service.locations} locations`}
       </p>
       <div className="flex flex-col gap-2">
         <AddButton service={service} />
+        <UseLocation service={service} />
         {service.directionsUrl && (
           <a href={service.directionsUrl} target="_blank" rel="noopener" className={cn(buttonVariants({ variant: 'outline' }), 'w-full')}>
             <Navigation className="size-4" aria-hidden="true" />

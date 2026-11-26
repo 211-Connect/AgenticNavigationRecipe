@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, ChevronDown, ExternalLink, MapPin, Phone, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, ExternalLink, MapPin, MonitorSmartphone, Phone, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { PlanNeed, Resource } from '@care-plan/ui-types';
@@ -9,7 +9,8 @@ import { needsInOrder } from '@/components/need-steps';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useCarePlan } from '@/lib/care-plan-context';
-import { URGENCY_LABELS, listOf, splitNeeds, urgencyTone } from '@/lib/plan';
+import { useHighlight } from '@/lib/highlight';
+import { URGENCY_LABELS, groupsOf, placeOf, splitNeeds, urgencyTone, type ServiceGroup } from '@/lib/plan';
 import { cn } from '@/lib/utils';
 
 const telHref = (phone: string) => `tel:${phone.replace(/[^0-9+]/g, '')}`;
@@ -46,38 +47,87 @@ function useFresh(ids: string[]) {
   return fresh;
 }
 
+function LocationPicker({ group, need }: { group: ServiceGroup; need: PlanNeed }) {
+  const { act, running } = useCarePlan();
+  return (
+    <fieldset className="flex flex-col gap-1.5" data-testid="result-locations">
+      <legend className="mb-1 text-xs font-medium">
+        Offered at {group.locations.length} locations{group.picked ? '' : ': pick the easiest one to get to'}
+      </legend>
+      <div className="flex flex-wrap gap-1.5">
+        {group.locations.map((location) => {
+          const on = location.id === group.chosen.id;
+          return (
+            <button
+              key={location.id}
+              type="button"
+              aria-pressed={on}
+              disabled={running}
+              data-testid="result-location"
+              data-resource-id={location.id}
+              title={location.address ?? location.location_name ?? undefined}
+              onClick={() => act({ type: 'pick_location', resource_id: location.id, need_code: need.code })}
+              className={cn(
+                'flex min-h-11 items-center gap-1 rounded-full border px-3 text-xs focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none md:min-h-8',
+                on ? 'border-brand bg-brand/10 font-medium text-brand' : 'border-border bg-white hover:bg-muted',
+              )}
+            >
+              {on && <Check className="size-3" aria-hidden="true" />}
+              {placeOf(location)}
+              {location.distance_miles != null && <span className="text-muted-foreground"> · {location.distance_miles} mi</span>}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
 function ResultRow({
-  resource,
-  rank,
+  group,
   need,
   needs,
   isNew,
 }: {
-  resource: Resource;
-  rank: number;
+  group: ServiceGroup;
   need: PlanNeed;
   needs: PlanNeed[];
   isNew: boolean;
 }) {
   const { act, running } = useCarePlan();
+  const { id: highlighted, setId } = useHighlight();
   const [open, setOpen] = useState(false);
-  const added = (need.resources ?? []).some((r) => r.id === resource.id);
+  const resource = group.chosen;
+  const rank = group.rank;
+  const addedHere = (need.resources ?? []).some((r) => r.id === resource.id);
+  const addedElsewhere = !addedHere && (need.resources ?? []).some((r) => group.locations.some((l) => l.id === r.id));
   const fit = fitOf(resource, needs);
+  const lit = highlighted != null && group.locations.some((l) => l.id === highlighted);
   return (
     <li
       data-testid="result"
       data-resource-id={resource.id}
+      data-location-ids={group.locations.map((l) => l.id).join(' ')}
       data-new={isNew ? 'true' : 'false'}
+      data-virtual={resource.virtual ? 'true' : 'false'}
+      data-highlighted={lit ? 'true' : 'false'}
+      onMouseEnter={() => setId(resource.id)}
+      onMouseLeave={() => setId(null)}
       className={cn(
         'flex gap-3 rounded-lg border bg-white p-3 transition-colors',
         isNew ? 'border-brand/50 bg-brand/5' : 'border-border',
-        added && 'border-brand/40',
+        addedHere && 'border-brand/40',
+        lit && 'ring-2 ring-brand/60',
       )}
     >
-      {/* The same number as the circle on the map. */}
+      {/* The same number as the circle on the map; a virtual service has no circle, so its
+          number is an outline, not a pin. */}
       <span
         aria-hidden="true"
-        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-semibold text-brand-foreground"
+        className={cn(
+          'flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
+          resource.virtual ? 'border-2 border-dashed border-brand text-brand' : 'bg-brand text-brand-foreground',
+        )}
       >
         {rank}
       </span>
@@ -104,28 +154,50 @@ function ResultRow({
             </button>
           </div>
         </div>
+        {resource.virtual && (
+          <p className="flex items-center gap-1.5 text-xs" data-testid="result-virtual">
+            <Badge className="gap-1 border-brand/30 bg-brand/5 text-brand">
+              <MonitorSmartphone className="size-3" aria-hidden="true" />
+              Virtual
+            </Badge>
+            <span className="text-muted-foreground">No location to visit, so it is not on the map.</span>
+          </p>
+        )}
         <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
           {fit && <span className="text-brand">{fit}</span>}
           {resource.distance_miles != null && <span>{resource.distance_miles} mi</span>}
           {resource.phone && <span>{resource.phone}</span>}
         </p>
+        {(resource.address || resource.location_name) && !resource.virtual && (
+          <p className="text-xs" data-testid="result-address">
+            <MapPin className="mr-0.5 inline size-3 text-muted-foreground" aria-hidden="true" />
+            {resource.address ?? resource.location_name}
+          </p>
+        )}
+        {group.locations.length > 1 && <LocationPicker group={group} need={need} />}
         {open && (
           <div className="flex flex-col gap-1 text-sm" data-testid="result-details">
             {resource.description && <p className="whitespace-pre-line">{resource.description}</p>}
             {resource.schedule && <p><span className="text-muted-foreground">Hours: </span>{resource.schedule}</p>}
             {resource.address && <p><span className="text-muted-foreground">Address: </span>{resource.address}</p>}
+            {resource.virtual && (
+              <p>
+                <span className="text-muted-foreground">Location: </span>
+                Virtual{resource.location_note ? ` (${resource.location_note})` : ''}
+              </p>
+            )}
             {resource.attribution && <p className="text-xs text-muted-foreground">Source: {resource.attribution}</p>}
           </div>
         )}
         <div className="flex flex-wrap gap-2 pt-0.5">
           <Button
             size="sm"
-            disabled={running || added}
+            disabled={running || addedHere}
             data-testid="result-add"
             onClick={() => act({ type: 'add', resource_id: resource.id, need_code: need.code })}
           >
-            {added ? <Check className="size-3.5" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
-            {added ? 'Added' : 'Add to plan'}
+            {addedHere ? <Check className="size-3.5" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
+            {addedHere ? 'Added' : addedElsewhere ? 'Add this location' : 'Add to plan'}
           </Button>
           {resource.phone && (
             <a href={telHref(resource.phone)} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
@@ -155,12 +227,13 @@ function ResultRow({
 }
 
 function NeedList({ need, needs, dismissed }: { need: PlanNeed; needs: PlanNeed[]; dismissed: string[] }) {
-  const list = listOf(need, dismissed);
-  const fresh = useFresh(list.map((r) => r.id));
+  const groups = groupsOf(need, dismissed);
+  const fresh = useFresh(groups.map((g) => g.key));
   return (
     <ol className="flex flex-col gap-2" aria-label={`Services for ${need.label}, best first`}>
-      {list.map((resource, i) => (
-        <ResultRow key={resource.id} resource={resource} rank={i + 1} need={need} needs={needs} isNew={fresh.has(resource.id)} />
+      {/* Keyed by service, not location: picking another location does not remount the row. */}
+      {groups.map((group) => (
+        <ResultRow key={group.key} group={group} need={need} needs={needs} isNew={fresh.has(group.key)} />
       ))}
     </ol>
   );
@@ -196,7 +269,7 @@ export function ResultsList() {
     );
   }
 
-  const activeList = listOf(active, dismissed);
+  const activeList = groupsOf(active, dismissed);
   return (
     <div className="flex flex-col gap-4 p-4" data-testid="results-list" data-need={active?.code ?? ''}>
       {active && (

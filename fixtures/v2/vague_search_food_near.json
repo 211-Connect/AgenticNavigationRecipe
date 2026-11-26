@@ -23,7 +23,7 @@
       },
       "hits": {
         "total": {
-          "value": 48,
+          "value": 49,
           "relation": "eq"
         },
         "max_score": 9.71,
@@ -148,6 +148,67 @@
               "organization": {
                 "id": "org-fixture-030",
                 "name": "Example Mission",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-FOD-01"
+            ]
+          },
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-031",
+            "_score": 9.6,
+            "_source": {
+              "id": "fixture-031",
+              "service_at_location_id": "sal-fixture-029",
+              "service_id": "svc-fixture-031",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Food Benefits Help by Phone",
+              "description": "Food Benefits Help by Phone. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-031",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Food Benefits Help by Phone",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Food Network",
+                "description": "Services by phone and online only.",
+                "physical_address": {
+                  "type": "virtual",
+                  "address_1": null,
+                  "address_2": null,
+                  "city": null,
+                  "state": null,
+                  "postal_code": null,
+                  "country": null
+                }
+              },
+              "organization": {
+                "id": "org-fixture-029",
+                "name": "Example Food Network",
                 "alternate_name": null,
                 "description": null,
                 "summary": null

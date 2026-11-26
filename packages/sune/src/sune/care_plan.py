@@ -69,6 +69,16 @@ class Resource(BaseModel):
     address: str | None = None
     #: (longitude, latitude)
     coords: tuple[float, float] | None = None
+    #: V2's location type is `virtual`: online, by phone, or at a location kept private.
+    #: There is no address to visit and no pin for the map.
+    virtual: bool = False
+    #: What the record says about a virtual location ("Location is confidential").
+    location_note: str | None = None
+    #: The location's own name ("Public Health at East Hill Health Center in Kent").
+    location_name: str | None = None
+    #: One service at several locations: V2 returns one hit per location, each with its own
+    #: service id, so code groups them by service name and organization.
+    service_key: str | None = None
     schedule: str | None = None
     minimum_age: float | None = None
     maximum_age: float | None = None
@@ -98,6 +108,8 @@ class PlanNeed(BaseModel):
     #: The person's list for this need: candidate ids, best first. The agent edits it with
     #: present_plan; the page draws it in place, so a service is never shown twice.
     shown: list[str] = Field(default_factory=list)
+    #: The location the person picked for a service offered at several: service_key -> id.
+    picked: dict[str, str] = Field(default_factory=dict)
     #: Resources the person added from a card.
     resources: list[Resource] = Field(default_factory=list)
     #: V2's echo for the need and for its urgency.

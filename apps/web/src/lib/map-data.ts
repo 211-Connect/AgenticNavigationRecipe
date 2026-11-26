@@ -1,6 +1,6 @@
 import type { CarePlan, PlanNeed, Resource } from '@care-plan/ui-types';
 
-import { listOf } from '@/lib/plan';
+import { groupsOf, listOf } from '@/lib/plan';
 
 /**
  * What the map draws, from the shared care plan. Pure, so it is tested without a map.
@@ -14,7 +14,8 @@ import { listOf } from '@/lib/plan';
  *
  * Services at one address share a circle (a "site"), as in Norse.
  */
-export type MapTone = 'step' | 'plan';
+/** `alt`: another location of a service on this step's list (light, with its number). */
+export type MapTone = 'step' | 'alt' | 'plan';
 
 export type MapService = {
   id: string;
@@ -28,8 +29,11 @@ export type MapService = {
   needLabel: string;
   inPlan: boolean;
   tone: MapTone;
-  /** Its number on the list, for this step's services. */
+  /** Its number on the list, for this step's services and their other locations. */
   rank?: number;
+  /** The service it is a location of, and how many locations it has. */
+  serviceKey?: string;
+  locations?: number;
 };
 
 export type MapSite = {
@@ -54,6 +58,8 @@ export type MapData = {
   /** The need the dark circles are for, for the legend. */
   stepLabel: string | null;
   placeLabel: string | null;
+  /** Services on the active need's list with no pin: virtual ones, and ones with no point. */
+  unmapped: { virtual: number; other: number };
 };
 
 export const toPlaceKey = ([lng, lat]: [number, number]) => `${lng.toFixed(5)},${lat.toFixed(5)}`;
@@ -73,17 +79,18 @@ function stepNeed(plan: CarePlan): PlanNeed | undefined {
 }
 
 export function mapData(plan: CarePlan | undefined): MapData {
-  const empty: MapData = { sites: [], area: null, user: null, stepLabel: null, placeLabel: null };
+  const empty: MapData = { sites: [], area: null, user: null, stepLabel: null, placeLabel: null, unmapped: { virtual: 0, other: 0 } };
   if (!plan) return empty;
   const dismissed = new Set(plan.dismissed ?? []);
   const added = new Set((plan.needs ?? []).flatMap((n) => (n.resources ?? []).map((r) => r.id)));
   const services = new Map<string, { resource: Resource; service: MapService }>();
 
-  const put = (resource: Resource, need: PlanNeed, tone: MapTone, rank?: number) => {
+  const put = (resource: Resource, need: PlanNeed, tone: MapTone, rank?: number, locations?: number) => {
     if (dismissed.has(resource.id) || !isCoordinate(resource.coords)) return;
     const known = services.get(resource.id);
     // A service that is both an option now and in the plan is drawn as an option.
-    if (known && (known.service.tone === 'step' || tone === 'plan')) return;
+    const order: MapTone[] = ['step', 'alt', 'plan'];
+    if (known && order.indexOf(known.service.tone) <= order.indexOf(tone)) return;
     services.set(resource.id, {
       resource,
       service: {
@@ -99,12 +106,23 @@ export function mapData(plan: CarePlan | undefined): MapData {
         inPlan: added.has(resource.id),
         tone,
         rank,
+        serviceKey: resource.service_key ?? resource.id,
+        locations,
       },
     });
   };
 
   const step = stepNeed(plan);
-  listOf(step, plan.dismissed ?? []).forEach((resource, i) => put(resource, step!, 'step', i + 1));
+  const list = listOf(step, plan.dismissed ?? []);
+  // One service, one number: the chosen location is dark, its other locations light.
+  for (const group of groupsOf(step, plan.dismissed ?? [])) {
+    put(group.chosen, step!, 'step', group.rank, group.locations.length);
+    for (const other of group.locations.slice(1)) put(other, step!, 'alt', group.rank, group.locations.length);
+  }
+  const unmapped = {
+    virtual: list.filter((r) => r.virtual).length,
+    other: list.filter((r) => !r.virtual && !isCoordinate(r.coords)).length,
+  };
   for (const need of plan.needs ?? []) for (const resource of need.resources ?? []) put(resource, need, 'plan');
 
   const sites = new Map<string, MapSite>();
@@ -114,7 +132,7 @@ export function mapData(plan: CarePlan | undefined): MapData {
     const site = sites.get(key);
     if (site) {
       site.services.push(service);
-      if (service.tone === 'step') site.tone = 'step';
+      if (service.tone === 'step' || (service.tone === 'alt' && site.tone === 'plan')) site.tone = service.tone;
     } else {
       sites.set(key, { key, coordinates, tone: service.tone, services: [service] });
     }
@@ -135,6 +153,7 @@ export function mapData(plan: CarePlan | undefined): MapData {
     user,
     stepLabel: step && step.code !== 'N-X' ? step.label : step ? 'Your search' : null,
     placeLabel: place?.label ?? null,
+    unmapped,
   };
 }
 

@@ -1,7 +1,7 @@
 {
   "$defs": {
     "Action": {
-      "description": "A tap on a card.\n\n`add`, `dismiss` and `remove` are applied by code: no LLM call, no V2 call.\n`next_need` closes the active need and starts the next one; `skip_place` searches the\nactive need without a place. Both start the agent, with no ack and no triage.",
+      "description": "A tap on a card.\n\n`add`, `dismiss`, `remove` and `pick_location` (one location of a service offered at\nseveral) are applied by code: no LLM call, no V2 call.\n`next_need` closes the active need and starts the next one; `skip_place` searches the\nactive need without a place. Both start the agent, with no ack and no triage.",
       "properties": {
         "need_code": {
           "anyOf": [
@@ -26,7 +26,8 @@
             "dismiss",
             "remove",
             "next_need",
-            "skip_place"
+            "skip_place",
+            "pick_location"
           ],
           "title": "Type",
           "type": "string"
@@ -486,6 +487,13 @@
           "title": "Origin",
           "type": "string"
         },
+        "picked": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Picked",
+          "type": "object"
+        },
         "query": {
           "anyOf": [
             {
@@ -813,6 +821,30 @@
           "title": "Id",
           "type": "string"
         },
+        "location_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location Name"
+        },
+        "location_note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location Note"
+        },
         "matched_needs": {
           "items": {
             "type": "string"
@@ -883,6 +915,23 @@
           ],
           "default": null,
           "title": "Schedule"
+        },
+        "service_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Service Key"
+        },
+        "virtual": {
+          "default": false,
+          "title": "Virtual",
+          "type": "boolean"
         },
         "website": {
           "anyOf": [

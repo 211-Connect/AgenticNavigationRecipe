@@ -240,6 +240,13 @@ test('when the model is not sure, it asks in its own words, and a tap made mid-r
   await expect(page.getByTestId('ask-place')).toBeVisible();
   await answerPlace(page, '99201');
   await expect(page.getByTestId('results-update')).toHaveCount(1);
+  // A virtual service is on the list, plainly marked, and the map says why it has no pin.
+  const online = page.locator('[data-testid="result"][data-resource-id="fixture-031"]');
+  await expect(online).toHaveAttribute('data-virtual', 'true');
+  await expect(online.getByTestId('result-virtual')).toContainText('not on the map');
+  await expect(online.getByRole('link', { name: 'Directions' })).toHaveCount(0);
+  await expect(page.getByTestId('care-plan-map')).toHaveAttribute('data-virtual', '1');
+  await expect(page.getByTestId('map-unmapped')).toContainText('1 is virtual');
   const plan = await openPlan(page);
   await expect(plan.locator('[data-need="N-FOD-01"]')).toBeVisible();
   await plan.getByText(/V2 calls/).click();
@@ -271,6 +278,47 @@ test('a typed message works the same as a starter', async ({ page }) => {
   await answerPlace(page, '98101');
   await expect(page.getByTestId('results-update')).toHaveCount(1);
   await expect(page.getByTestId('result').first()).toContainText('WIC Clinic');
+});
+
+test('one service at two offices: pick the easiest from the map, the agent\'s question, or the list', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'WIC office' }).click();
+  await answerPlace(page, '98101');
+  const row = page.locator('[data-testid="result"][data-location-ids~="fixture-024"]');
+  await expect(row.getByTestId('result-location')).toHaveCount(2);
+  await expect(row.getByTestId('result-locations')).toContainText('Offered at 2 locations: pick the easiest');
+  await expect(row).toHaveAttribute('data-resource-id', 'fixture-020');
+  // The other office is a light, numbered pin.
+  await expect(page.getByTestId('map-legend')).toContainText('Other locations of a listed service');
+
+  // The map: every layer was accepted, a pin answers the mouse and lifts its row, and the
+  // other office's pin offers "Use this location".
+  const map = page.getByTestId('care-plan-map');
+  await expect(map).toHaveAttribute('data-layers', /care-plan-sites-step .*care-plan-sites-alt care-plan-sites-active care-plan-sites-rank/);
+  await expect(map).toHaveAttribute('data-pins', /fixture-024@/);
+  const pins = (await map.getAttribute('data-pins'))!.split(' ');
+  const [x, y] = pins.find((p) => p.startsWith('fixture-024@'))!.split('@')[1].split(',').map(Number);
+  const box = (await map.boundingBox())!;
+  await page.mouse.move(box.x + x, box.y + y);
+  await expect(page.getByTestId('map-tooltip')).toContainText('WIC Clinic');
+  await expect(page.getByTestId('map-tooltip')).toContainText('Another location of #1');
+  await expect(row).toHaveAttribute('data-highlighted', 'true');
+  await page.mouse.click(box.x + x, box.y + y);
+  await page.getByTestId('map-popup-use').click();
+  await expect(row).toHaveAttribute('data-resource-id', 'fixture-024');
+
+  // The agent asks too; a tap picks in code, held until the run ends.
+  const question = page.getByTestId('followups');
+  await expect(question).toContainText('Which one is easiest for you to get to?');
+  await question.getByRole('button', { name: 'Olympia' }).click();
+  await expect(row).toHaveAttribute('data-resource-id', 'fixture-020');
+
+  // The list's chips pick too, with no model call; Add adds the office shown.
+  await row.locator('[data-testid="result-location"][data-resource-id="fixture-024"]').click();
+  await expect(row).toHaveAttribute('data-resource-id', 'fixture-024');
+  await row.getByTestId('result-add').click();
+  const plan = await openPlan(page);
+  await expect(plan.getByTestId('plan-resource')).toContainText('Seattle office');
 });
 
 test('new chat starts over: an empty screen and a fresh care plan on the server', async ({ page }) => {

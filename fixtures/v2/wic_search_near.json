@@ -23,7 +23,7 @@
       },
       "hits": {
         "total": {
-          "value": 6,
+          "value": 7,
           "relation": "eq"
         },
         "max_score": 9.8,
@@ -74,6 +74,76 @@
                   "state": "WA",
                   "country": "US",
                   "postal_code": "98501"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-020",
+                "name": "Example Health District",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-FOD-02"
+            ]
+          },
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-024",
+            "_score": 9.75,
+            "_source": {
+              "id": "fixture-024",
+              "service_at_location_id": "sal-fixture-024",
+              "service_id": "svc-fixture-024",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "WIC Clinic",
+              "description": "WIC Clinic. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-024",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "WIC Clinic",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Health District, Seattle office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -122.335,
+                    47.61
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "24 Example Ave",
+                  "address_2": null,
+                  "city": "Seattle",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "98101",
+                  "type": "physical"
                 }
               },
               "organization": {

@@ -31,7 +31,9 @@ export function MapLegend({
   hasStep,
   hasPlan,
   hasUser,
+  hasAlt = false,
 }: {
+  hasAlt?: boolean;
   areaName?: string | null;
   stepLabel?: string | null;
   hasStep: boolean;
@@ -77,6 +79,16 @@ export function MapLegend({
               <span className="size-2.5 rounded-full bg-brand ring-[1.5px] ring-white" />
             </LegendSymbol>
             {stepLabel ? `Options for ${stepLabel.toLowerCase()}` : 'Options'}
+          </li>
+        )}
+        {hasAlt && (
+          <li className={ROW}>
+            <LegendSymbol>
+              <span className={cn('flex size-3.5 items-center justify-center rounded-full text-[8px] font-semibold text-[color-mix(in_srgb,var(--brand)_55%,black)]', SUBTLE_DOT)}>
+                1
+              </span>
+            </LegendSymbol>
+            Other locations of a listed service
           </li>
         )}
         {hasPlan && (

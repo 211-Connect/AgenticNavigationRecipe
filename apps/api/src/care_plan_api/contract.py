@@ -141,12 +141,13 @@ class Tap(BaseModel):
 class Action(BaseModel):
     """A tap on a card.
 
-    `add`, `dismiss` and `remove` are applied by code: no LLM call, no V2 call.
+    `add`, `dismiss`, `remove` and `pick_location` (one location of a service offered at
+    several) are applied by code: no LLM call, no V2 call.
     `next_need` closes the active need and starts the next one; `skip_place` searches the
     active need without a place. Both start the agent, with no ack and no triage.
     """
 
-    type: Literal["add", "dismiss", "remove", "next_need", "skip_place"]
+    type: Literal["add", "dismiss", "remove", "next_need", "skip_place", "pick_location"]
     resource_id: str = ""
     need_code: str | None = None
 

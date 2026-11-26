@@ -61,6 +61,15 @@ describe('the map, from the care plan', () => {
     expect(boundsOf(data.area!.geometry)).toEqual([[-122.5, 47.1], [-121, 47.8]]);
   });
 
+  it('counts the services on the list that have no pin: virtual ones apart', () => {
+    const needs = plan.needs!.map((n) =>
+      n.code === 'N-WRK-01'
+        ? { ...n, candidates: [...n.candidates!, resource('online', null, { virtual: true })], shown: ['job-1', 'online', 'nowhere'] }
+        : n,
+    );
+    expect(mapData({ ...plan, needs }).unmapped).toEqual({ virtual: 1, other: 1 });
+  });
+
   it('pins a street address', () => {
     const data = mapData({ ...plan, place: { label: '1200 5th Ave', region: [], coords: [-122.33, 47.61] } });
     expect(data.user).toEqual([-122.33, 47.61]);
