@@ -97,6 +97,7 @@ export interface ShowResourcesArgs {
   query?: string | null;
   resources?: Resource[];
   total?: number | null;
+  ui?: string;
   urgency: string;
   urgency_label: string;
   v2_url?: string | null;

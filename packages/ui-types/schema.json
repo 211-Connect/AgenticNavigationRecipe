@@ -901,6 +901,11 @@
           "default": null,
           "title": "Total"
         },
+        "ui": {
+          "default": "",
+          "title": "Ui",
+          "type": "string"
+        },
         "urgency": {
           "title": "Urgency",
           "type": "string"

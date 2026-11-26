@@ -3,28 +3,46 @@
 import { Check, ExternalLink, MapPin, Phone, Plus, X } from 'lucide-react';
 import { useState } from 'react';
 
-import type { Resource } from '@care-plan/ui-types';
-
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { ageRange } from '@/lib/plan';
+
+/** One search result as a card shows it. The same shape as the OpenUI `ResourceOption`. */
+export type ResourceOptionData = {
+  id: string;
+  name: string;
+  organization?: string | null;
+  /** Why this option is here, in plain words: "Covers all 2 of your needs". */
+  fit?: string | null;
+  /** The plain labels of the needs it covers. */
+  covers?: string[];
+  distanceMiles?: number | null;
+  hours?: string | null;
+  phone?: string | null;
+  description?: string | null;
+  website?: string | null;
+  email?: string | null;
+  address?: string | null;
+  ages?: string | null;
+  /** The source 211 of the record. */
+  source?: string | null;
+  directionsUrl?: string | null;
+};
 
 const telHref = (phone: string) => `tel:${phone.replace(/[^0-9+]/g, '')}`;
 
 type CardProps = {
-  resource: Resource;
-  /** Need codes to plain labels, for the "covers" badges. */
-  labels: Record<string, string>;
-  added: boolean;
+  resource: ResourceOptionData;
+  added?: boolean;
   busy?: boolean;
-  onAdd: () => void;
-  onDismiss: () => void;
+  /** Left out: the card is read-only (no Add, no Dismiss). */
+  onAdd?: () => void;
+  onDismiss?: () => void;
 };
 
 /** Call is a tel: link and Directions opens a maps link; neither goes through the agent. */
-function ContactActions({ resource }: { resource: Resource }) {
+function ContactActions({ resource }: { resource: ResourceOptionData }) {
   return (
     <>
       {resource.phone && (
@@ -33,9 +51,9 @@ function ContactActions({ resource }: { resource: Resource }) {
           Call
         </a>
       )}
-      {resource.directions_url && (
+      {resource.directionsUrl && (
         <a
-          href={resource.directions_url}
+          href={resource.directionsUrl}
           target="_blank"
           rel="noreferrer"
           className={buttonVariants({ variant: 'outline', size: 'sm' })}
@@ -48,11 +66,10 @@ function ContactActions({ resource }: { resource: Resource }) {
   );
 }
 
-export function ResourceCard({ resource, labels, added, busy, onAdd, onDismiss }: CardProps) {
+export function ResourceCard({ resource, added = false, busy, onAdd, onDismiss }: CardProps) {
   const [open, setOpen] = useState(false);
-  const covers = resource.matched_needs ?? [];
-  const age = ageRange(resource);
-  const addButton = (
+  const covers = resource.covers ?? [];
+  const addButton = onAdd && (
     <Button
       size="sm"
       disabled={busy || added}
@@ -73,46 +90,55 @@ export function ResourceCard({ resource, labels, added, busy, onAdd, onDismiss }
             <h4 className="text-base leading-snug font-semibold">{resource.name}</h4>
             {resource.organization && <p className="text-sm text-muted-foreground">{resource.organization}</p>}
           </div>
-          <button
-            type="button"
-            aria-label={`Dismiss ${resource.name}`}
-            disabled={busy}
-            onClick={onDismiss}
-            data-testid="dismiss"
-            className="rounded-md p-1 text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-50"
-          >
-            <X className="size-4" aria-hidden="true" />
-          </button>
+          {onDismiss && (
+            <button
+              type="button"
+              aria-label={`Dismiss ${resource.name}`}
+              disabled={busy}
+              onClick={onDismiss}
+              data-testid="dismiss"
+              className="rounded-md p-1 text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-50"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+          )}
         </div>
         {covers.length > 0 && (
           <ul aria-label="Matches your needs" className="flex flex-wrap gap-1.5" data-testid="matched-needs">
-            {covers.map((code) => (
-              <li key={code}>
+            {covers.map((label) => (
+              <li key={label}>
                 <Badge className="gap-1 border-brand/30 bg-brand/5 text-brand">
                   <Check className="size-3" aria-hidden="true" />
-                  {labels[code] ?? code}
+                  {label}
                 </Badge>
               </li>
             ))}
           </ul>
         )}
+        {resource.description && <p className="line-clamp-3 text-sm">{resource.description}</p>}
         <dl className="flex flex-col gap-0.5 text-sm">
-          {resource.distance_miles != null && (
+          {resource.distanceMiles != null && (
             <div className="flex gap-1">
               <dt className="sr-only">Distance</dt>
-              <dd>{resource.distance_miles} miles away</dd>
+              <dd>{resource.distanceMiles} miles away</dd>
             </div>
           )}
-          {resource.schedule && (
+          {resource.hours && (
             <div className="flex gap-1">
               <dt className="text-muted-foreground">Hours:</dt>
-              <dd>{resource.schedule}</dd>
+              <dd>{resource.hours}</dd>
             </div>
           )}
           {resource.phone && (
             <div className="flex gap-1">
               <dt className="text-muted-foreground">Phone:</dt>
               <dd>{resource.phone}</dd>
+            </div>
+          )}
+          {resource.address && (
+            <div className="flex gap-1">
+              <dt className="text-muted-foreground">Address:</dt>
+              <dd>{resource.address}</dd>
             </div>
           )}
         </dl>
@@ -151,9 +177,9 @@ export function ResourceCard({ resource, labels, added, busy, onAdd, onDismiss }
               </>
             )}
             {resource.address && (<><dt className="text-muted-foreground">Address</dt><dd>{resource.address}</dd></>)}
-            {resource.schedule && (<><dt className="text-muted-foreground">Schedule</dt><dd>{resource.schedule}</dd></>)}
-            {age && (<><dt className="text-muted-foreground">Ages</dt><dd>{age}</dd></>)}
-            {resource.attribution && (<><dt className="text-muted-foreground">Source</dt><dd>{resource.attribution}</dd></>)}
+            {resource.hours && (<><dt className="text-muted-foreground">Schedule</dt><dd>{resource.hours}</dd></>)}
+            {resource.ages && (<><dt className="text-muted-foreground">Ages</dt><dd>{resource.ages}</dd></>)}
+            {resource.source && (<><dt className="text-muted-foreground">Source</dt><dd>{resource.source}</dd></>)}
           </dl>
           <div className="flex flex-wrap gap-2 pt-2">
             {addButton}
@@ -169,17 +195,19 @@ export function ResourceCard({ resource, labels, added, busy, onAdd, onDismiss }
                 Website
               </a>
             )}
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => {
-                setOpen(false);
-                onDismiss();
-              }}
-            >
-              Dismiss
-            </Button>
+            {onDismiss && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setOpen(false);
+                  onDismiss();
+                }}
+              >
+                Dismiss
+              </Button>
+            )}
           </div>
         </DialogContent>
       </Dialog>

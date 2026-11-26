@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 // One browser test per scripted scenario. No keys: scripted model, recorded V2 answers.
 
-test('the veteran: cards grouped by need, then a care plan built from them', async ({ page }) => {
+test('the veteran: a carousel of options per need, then a care plan built from them', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'The veteran' }).click();
 
@@ -10,17 +10,22 @@ test('the veteran: cards grouped by need, then a care plan built from them', asy
   await expect(groups).toHaveCount(2);
   await expect(groups.first().getByTestId('group-query')).toContainText('rent assistance job search help veterans');
 
-  // Three cards at a time, with "Show more".
+  // Results are a carousel of options. The picked option's card shows below it.
   const home = groups.first();
-  await expect(home.getByTestId('resource-card')).toHaveCount(3);
-  const first = home.getByTestId('resource-card').first();
-  await expect(first).toContainText('Veterans Housing and Employment Program');
-  await expect(first.getByTestId('matched-needs')).toContainText('Keeping My Home');
-  await expect(first.getByTestId('matched-needs')).toContainText('Finding a Job');
+  const options = home.getByTestId('resource-option');
+  await expect(options).toHaveCount(4);
+  await expect(options.first()).toHaveAttribute('aria-checked', 'true');
+  await expect(options.first()).toContainText('Option 1 of 4');
+  await expect(options.first()).toContainText('Covers all 2 of your needs');
+  const card = home.getByTestId('resource-card');
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText('Veterans Housing and Employment Program');
+  await expect(card.getByTestId('matched-needs')).toContainText('Keeping My Home');
+  await expect(card.getByTestId('matched-needs')).toContainText('Finding a Job');
 
   // Call and Directions are plain links; they do not go through the agent.
-  await expect(first.getByRole('link', { name: 'Call' })).toHaveAttribute('href', /^tel:\d+/);
-  await expect(first.getByRole('link', { name: 'Directions' })).toHaveAttribute(
+  await expect(card.getByRole('link', { name: 'Call' })).toHaveAttribute('href', /^tel:\d+/);
+  await expect(card.getByRole('link', { name: 'Directions' })).toHaveAttribute(
     'href',
     /^https:\/\/www\.google\.com\/maps\/dir\//,
   );
@@ -33,23 +38,34 @@ test('the veteran: cards grouped by need, then a care plan built from them', asy
   await expect(plan.getByTestId('coming-soon')).toContainText('Military service: Veteran');
   await expect(plan.getByTestId('case-notes')).toContainText('Out of work for months');
 
-  // Add: the card says so and the plan lists it.
-  await first.getByTestId('add-to-plan').click();
-  await expect(first.getByTestId('add-to-plan')).toHaveText(/Added/);
+  // Add: the card and the option say so, and the plan lists it.
+  await card.getByTestId('add-to-plan').click();
+  await expect(card.getByTestId('add-to-plan')).toHaveText(/Added/);
+  await expect(options.first()).toContainText('In your plan');
   await expect(plan.getByTestId('plan-resource')).toHaveCount(1);
   await expect(plan.getByTestId('plan-resource')).toContainText('Veterans Housing and Employment Program');
 
   // Details opens a drawer with the source 211.
-  await first.getByRole('button', { name: 'Details' }).click();
+  await card.getByRole('button', { name: 'Details' }).click();
   const details = page.getByTestId('resource-details');
   await expect(details).toContainText('Washington 211');
   await page.keyboard.press('Escape');
 
-  // Dismiss hides the card.
-  const third = home.getByTestId('resource-card').nth(2);
-  const dismissed = await third.getAttribute('data-resource-id');
-  await third.getByTestId('dismiss').click();
-  await expect(page.locator(`[data-testid="resource-group"] >> nth=0`).locator(`[data-resource-id="${dismissed}"]`)).toHaveCount(0);
+  // Picking another option shows its card. The arrow keys and the buttons work too.
+  await options.nth(2).click();
+  await expect(options.nth(2)).toHaveAttribute('aria-checked', 'true');
+  await expect(card).toContainText('Emergency Rent Assistance');
+  await expect(card.getByTestId('matched-needs')).not.toContainText('Finding a Job');
+  await page.keyboard.press('ArrowRight');
+  await expect(options.nth(3)).toHaveAttribute('aria-checked', 'true');
+  await home.getByRole('button', { name: 'Previous option' }).click();
+  await expect(options.nth(2)).toHaveAttribute('aria-checked', 'true');
+
+  // Dismiss takes the option out of the carousel, and the next one is picked.
+  await card.getByTestId('dismiss').click();
+  await expect(options).toHaveCount(3);
+  await expect(home.locator('[data-resource-id="fixture-004"]')).toHaveCount(0);
+  await expect(card).toHaveCount(1);
 
   // Remove takes it out of the plan again.
   await plan.getByRole('button', { name: /^Remove / }).click();

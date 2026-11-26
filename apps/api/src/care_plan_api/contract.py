@@ -40,7 +40,11 @@ class ShowResourcesArgs(BaseModel):
     v2_url: str | None = None
     total: int | None = None
     weak_match: bool = False
+    #: The same options as data, for a client that draws its own cards.
     resources: list[Resource] = Field(default_factory=list)
+    #: The same options as OpenUI Lang (openui.com): a carousel the page renders with its
+    #: component library. Written by code from V2's answer, never by the model.
+    ui: str = ""
 
 
 class ShowEmergencyArgs(BaseModel):

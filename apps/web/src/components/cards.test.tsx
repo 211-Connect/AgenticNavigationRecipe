@@ -2,28 +2,34 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { QuestionPayload, Resource } from '@care-plan/ui-types';
+import type { QuestionPayload } from '@care-plan/ui-types';
 
 import { EmergencyBox } from './emergency-box';
 import { QuestionCard } from './question-card';
-import { ResourceCard } from './resource-card';
+import { ResourceCard, type ResourceOptionData } from './resource-card';
 
 afterEach(cleanup);
 
-const resource: Resource = {
+const resource: ResourceOptionData = {
   id: 'r1',
   name: 'Veterans Housing and Employment Program',
   organization: 'Example Veterans Services',
   phone: '(555) 010-002',
-  schedule: 'Mon-Fri 9:00 am - 5:00 pm',
-  directions_url: 'https://www.google.com/maps/dir/?api=1&destination=47.6,-122.3',
-  matched_needs: ['N-HOU-02', 'N-WRK-01'],
+  hours: 'Mon-Fri 9:00 am - 5:00 pm',
+  directionsUrl: 'https://www.google.com/maps/dir/?api=1&destination=47.6,-122.3',
+  covers: ['Keeping My Home', 'Finding a Job'],
 };
-const labels = { 'N-HOU-02': 'Keeping My Home', 'N-WRK-01': 'Finding a Job' };
 
 describe('ResourceCard', () => {
+  it('is read-only when it is given no actions', () => {
+    render(<ResourceCard resource={resource} />);
+    expect(screen.queryByTestId('add-to-plan')).toBeNull();
+    expect(screen.queryByTestId('dismiss')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Call' })).toBeTruthy();
+  });
+
   it('shows the needs it covers by their plain labels, never the codes', () => {
-    render(<ResourceCard resource={resource} labels={labels} added={false} onAdd={vi.fn()} onDismiss={vi.fn()} />);
+    render(<ResourceCard resource={resource} added={false} onAdd={vi.fn()} onDismiss={vi.fn()} />);
     const covers = within(screen.getByTestId('matched-needs'));
     expect(covers.getByText('Keeping My Home')).toBeTruthy();
     expect(covers.getByText('Finding a Job')).toBeTruthy();
@@ -31,7 +37,7 @@ describe('ResourceCard', () => {
   });
 
   it('makes Call a tel: link and Directions a maps link', () => {
-    render(<ResourceCard resource={resource} labels={labels} added={false} onAdd={vi.fn()} onDismiss={vi.fn()} />);
+    render(<ResourceCard resource={resource} added={false} onAdd={vi.fn()} onDismiss={vi.fn()} />);
     expect(screen.getByRole('link', { name: 'Call' }).getAttribute('href')).toBe('tel:555010002');
     expect(screen.getByRole('link', { name: 'Directions' }).getAttribute('href')).toContain('google.com/maps/dir');
   });
@@ -40,13 +46,13 @@ describe('ResourceCard', () => {
     const onAdd = vi.fn();
     const onDismiss = vi.fn();
     const { rerender } = render(
-      <ResourceCard resource={resource} labels={labels} added={false} onAdd={onAdd} onDismiss={onDismiss} />,
+      <ResourceCard resource={resource} added={false} onAdd={onAdd} onDismiss={onDismiss} />,
     );
     fireEvent.click(screen.getByTestId('add-to-plan'));
     fireEvent.click(screen.getByTestId('dismiss'));
     expect(onAdd).toHaveBeenCalledTimes(1);
     expect(onDismiss).toHaveBeenCalledTimes(1);
-    rerender(<ResourceCard resource={resource} labels={labels} added onAdd={onAdd} onDismiss={onDismiss} />);
+    rerender(<ResourceCard resource={resource} added onAdd={onAdd} onDismiss={onDismiss} />);
     const add = screen.getByTestId('add-to-plan') as HTMLButtonElement;
     expect(add.textContent).toContain('Added');
     expect(add.disabled).toBe(true);

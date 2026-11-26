@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CarePlan, Resource } from '@care-plan/ui-types';
 
-import { ageRange, isAdded, needLabels, planAsText, splitNeeds, urgencyTone } from './plan';
+import { planAsText, splitNeeds, urgencyTone } from './plan';
 
 const resource: Resource = {
   id: 'r1',
@@ -33,12 +33,6 @@ describe('the care plan helpers', () => {
     expect(guessed.map((n) => n.code)).toEqual(['N-FOD-02']);
   });
 
-  it('knows what is added under which need', () => {
-    expect(isAdded(plan, 'N-HOU-02', 'r1')).toBe(true);
-    expect(isAdded(plan, 'N-WRK-01', 'r1')).toBe(false);
-    expect(needLabels(plan)['N-WRK-01']).toBe('Finding a Job');
-  });
-
   it('copies the plan as text without the case notes', () => {
     const text = planAsText(plan);
     expect(text).toContain('Keeping My Home - Today');
@@ -55,12 +49,6 @@ describe('the care plan helpers', () => {
     expect(urgencyTone('U-0')).toContain('red');
     expect(urgencyTone('U-1')).toContain('orange');
     expect(urgencyTone('U-X')).toContain('muted');
-  });
-
-  it('words an age range', () => {
-    expect(ageRange({ ...resource, minimum_age: 60 })).toBe('Ages 60 and up');
-    expect(ageRange({ ...resource, minimum_age: 13, maximum_age: 17 })).toBe('Ages 13 to 17');
-    expect(ageRange(resource)).toBeNull();
   });
 });
 

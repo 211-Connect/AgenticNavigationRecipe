@@ -59,7 +59,7 @@ one with your own `x-api-key` header.
 | `packages/v2_client/` | **Copy this.** URL builder, the call, and response models for both question shapes. Under 600 lines, `httpx` and `pydantic` only. |
 | `packages/sune/` | **Copy this.** The pinned SUNE v1 needs (16 top-level, 74 specific), the needs tool schema, the care plan model, the query-word rules. |
 | `apps/api/` | The agent server: the LangGraph graph, prompts, UI tools, the AG-UI endpoint, a command-line runner. |
-| `apps/web/` | The Next.js app: the CopilotKit runtime route, the chat page, the cards. |
+| `apps/web/` | The Next.js app: the CopilotKit runtime route, the chat page, the cards, and the OpenUI component library. |
 | `packages/ui-types/` | TypeScript types for everything inside the AG-UI events. Generated from the agent's Pydantic models. |
 | `fixtures/` | V2 answers for offline runs, and the scripted scenarios. |
 | `tests/` | Offline tests, and a live contract check (`tests/live_smoke.py`). |
@@ -101,6 +101,7 @@ message: only a query goes, and V2's own question asks.
 | --- | --- | --- | --- |
 | Short reply | `TEXT_MESSAGE_*` | the reply step | the default chat message |
 | Resource and emergency cards | `TOOL_CALL_*` | a UI tool call whose arguments are the card data | `useRenderTool` |
+| Search results as a carousel | inside `show_resources`: its `ui` argument | an OpenUI Lang program, written by code | the OpenUI `Renderer` and the page's component library |
 | Care plan, intent echo, V2 URLs | `STATE_SNAPSHOT` | the graph's shared state | `useAgent` |
 | Questions | `CUSTOM on_interrupt`, then a resumed run | `interrupt()` | `useInterrupt` |
 | Add, dismiss, remove | a state write, then a run | the `apply_actions` node | `agent.setState` |
@@ -116,6 +117,39 @@ What a fork changes:
 - **Another web server** only has to forward them (`apps/web/src/app/api/copilotkit`). This is
   where sign-in and rate limits go.
 - **Another client** only has to read them and know the two UI tool names.
+
+## Search results: an OpenUI carousel
+
+Search results are shown as a carousel of options, one carousel per need. The person picks an
+option to see its card, then adds it to the plan, dismisses it, calls, or gets directions.
+Each option says why it is there, from V2's `matched_needs`: "Covers all 2 of your needs".
+
+The carousel is described in [OpenUI Lang](https://www.openui.com/docs), an open standard
+for generative UI. A program names components and passes arguments by position:
+
+```
+root = ResourceCarousel("N-HOU-02", "Keeping My Home", "U-3", "Ongoing", "rent assistance", 37, [o1, o2])
+o1 = ResourceOption("id-1", "Emergency Rent Assistance", "Community Action", "Covers all 2 of your needs", ...)
+```
+
+- **The agent writes the program with plain code, not with the model**
+  (`apps/api/src/care_plan_api/openui.py`). Every name, phone number and address on a card is
+  what V2 sent. Text from V2 is escaped, so it can never become a statement of its own.
+- **The page defines the components** (`apps/web/src/openui/library.tsx`) and draws the
+  program with the OpenUI `Renderer`. The carousel itself is a plain React component
+  (`apps/web/src/components/resource-carousel.tsx`): one radio group, arrow keys to move.
+- **Taps come back as OpenUI actions**, `add_to_plan` and `dismiss_resource`, and become
+  writes to the shared care plan state.
+- **Argument order is the contract.** `fixtures/openui/` holds golden programs. The Python
+  suite checks the agent still writes them, and the web suite parses them with the real
+  library. Change the order on one side only and a test goes red.
+
+The program travels as the `ui` argument of the `show_resources` tool call, beside the same
+options as data (`resources`), so a client that does not speak OpenUI can still draw cards.
+
+Only `@openuidev/react-lang` is used: the language, the parser and the renderer. OpenUI's
+own component kit is not installed. To let a model compose the UI instead,
+`carePlanLibrary.prompt()` returns the same contract as a system prompt.
 
 ## Safety and privacy
 

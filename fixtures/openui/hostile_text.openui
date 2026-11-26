@@ -1,0 +1,2 @@
+root = ResourceCarousel("N-FOD-01", "Money for Food", "U-1", "Today", null, null, [o1])
+o1 = ResourceOption("x-1", "The \"Open Door\"\nCenter", null, "Covers Money for Food", ["Money for Food"], null, null, "(555) 010-0000", "Line one\nLine two — ünï $var {braces} @Run", null, null, null, "Ages 60 and up", null, null)

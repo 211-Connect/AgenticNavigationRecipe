@@ -8,7 +8,7 @@ import type { QuestionPayload, ShowEmergencyArgs, ShowResourcesArgs } from '@car
 import { CarePlanCard } from '@/components/care-plan-card';
 import { EmergencyCard } from '@/components/emergency-box';
 import { QuestionCard } from '@/components/question-card';
-import { ResourceGroup } from '@/components/resource-group';
+import { ResourceResults } from '@/components/resource-results';
 import { Button } from '@/components/ui/button';
 import { STARTERS } from '@/lib/starters';
 import { AGENT_ID, CarePlanProvider, useCarePlan } from '@/lib/use-care-plan';
@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
  * The page side of the AG-UI contract. Three registrations cover the whole of it:
  *
  *   TOOL_CALL_*  show_resources / show_emergency  ->  useRenderTool draws the card
+ *                (show_resources carries an OpenUI Lang program: see openui/library.tsx)
  *   STATE_SNAPSHOT  the care plan and V2 URLs     ->  useAgent reads it (see useCarePlan)
  *   interrupt  a question V2 asked                ->  useInterrupt shows tap-to-answer options
  *
@@ -28,7 +29,7 @@ function AgentUi() {
     {
       name: 'show_resources',
       parameters: z.custom<ShowResourcesArgs>(),
-      render: ({ parameters }) => <ResourceGroup args={parameters ?? {}} />,
+      render: ({ parameters }) => <ResourceResults args={parameters ?? {}} />,
     },
     [],
   );

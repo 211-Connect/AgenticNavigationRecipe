@@ -69,6 +69,7 @@ from .contract import (
     ShowResourcesArgs,
 )
 from .models import PlanModel
+from .openui import resource_carousel
 from .plan_ops import (
     apply_action,
     apply_answer,
@@ -427,11 +428,16 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
             if need is None or need.origin == "v2_inferred" and code != UNKNOWN_NEED:
                 continue
             call = next((c for c in reversed(calls) if c.url == need.v2_url), None)
+            total = call.total if call else None
             args = ShowResourcesArgs(
                 need_code=need.code, need_label=need.label, urgency=need.urgency,
                 urgency_label=label_of(need.urgency), query=need.query, v2_url=need.v2_url,
-                total=call.total if call else None, weak_match=bool(call and call.weak_match),
+                total=total, weak_match=bool(call and call.weak_match),
                 resources=need.candidates,
+                ui=resource_carousel(
+                    need.code, need.label, need.urgency, label_of(need.urgency), need.query,
+                    total, need.candidates, call.needs if call else [],
+                ),
             )
             messages += await _draw(SHOW_RESOURCES, args.model_dump(), config)
             shown.append(f"{need.label} ({label_of(need.urgency)}): {len(need.candidates)} services")

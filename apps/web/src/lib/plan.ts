@@ -17,15 +17,6 @@ export function urgencyTone(urgency: string | undefined): string {
   return 'border-border bg-muted text-muted-foreground';
 }
 
-export function needLabels(plan: CarePlan | undefined): Record<string, string> {
-  return Object.fromEntries((plan?.needs ?? []).map((n) => [n.code, n.label]));
-}
-
-export function isAdded(plan: CarePlan | undefined, needCode: string, resourceId: string) {
-  const need = plan?.needs?.find((n) => n.code === needCode);
-  return Boolean(need?.resources?.some((r) => r.id === resourceId));
-}
-
 /** Needs the person can see as their own: V2's unconfirmed guesses are listed apart. */
 export function splitNeeds(plan: CarePlan | undefined): { own: PlanNeed[]; guessed: PlanNeed[] } {
   const needs = (plan?.needs ?? []).filter((n) => n.code !== 'N-X');
@@ -58,11 +49,4 @@ export function planAsText(plan: CarePlan | undefined): string {
   }
   lines.push('These are referrals, not eligibility decisions. Call first to confirm.');
   return lines.join('\n');
-}
-
-export function ageRange(resource: Resource): string | null {
-  const { minimum_age: min, maximum_age: max } = resource;
-  if (min == null && max == null) return null;
-  if (min != null && max != null) return `Ages ${min} to ${max}`;
-  return min != null ? `Ages ${min} and up` : `Up to age ${max}`;
 }
