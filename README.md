@@ -56,7 +56,7 @@ one with your own `x-api-key` header.
 
 | Path | Contents |
 | --- | --- |
-| `packages/v2_client/` | **Copy this.** URL builder, the call, and response models for both question shapes. About 400 lines, `httpx` and `pydantic` only. |
+| `packages/v2_client/` | **Copy this.** URL builder, the call, and response models for both question shapes. Under 600 lines, `httpx` and `pydantic` only. |
 | `packages/sune/` | **Copy this.** The pinned SUNE v1 needs (16 top-level, 74 specific), the needs tool schema, the care plan model, the query-word rules. |
 | `apps/api/` | The agent server: the LangGraph graph, prompts, UI tools, the AG-UI endpoint, a command-line runner. |
 | `apps/web/` | The Next.js app: the CopilotKit runtime route, the chat page, the cards. |
