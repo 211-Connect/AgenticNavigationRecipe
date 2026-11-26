@@ -82,6 +82,7 @@ export interface QuestionOption {
 export interface ShowEmergencyArgs {
   hotlines?: Hotline[];
   placement?: 'popup' | 'before_results' | 'with_results';
+  replaces?: string | null;
   stem: string;
   v2_url?: string | null;
 }
@@ -128,7 +129,7 @@ export interface Resource {
   website?: string | null;
 }
 /**
- * The agent state the page shares. The page writes only `actions` and `mode`.
+ * The agent state the page shares. The page writes only `actions`.
  *
  * This interface was referenced by `UiContract`'s JSON-Schema
  * via the `definition` "SharedState".
@@ -136,7 +137,6 @@ export interface Resource {
 export interface SharedState {
   actions?: Action[];
   care_plan?: CarePlan;
-  mode?: 'agent_led' | 'relay';
   v2_calls?: V2Call[];
 }
 /**

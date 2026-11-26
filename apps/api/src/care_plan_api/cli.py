@@ -38,6 +38,8 @@ def _print_new(result: dict[str, Any], seen: set[str]) -> None:
                 for r in args["resources"][:3]:
                     covers = ", ".join(label_of(c) for c in r["matched_needs"]) or "keyword match"
                     print(f"     - {r['name']} / {r['organization']} / {r['phone']}  [{covers}]")
+            elif call["name"] == "ask_emergency":
+                print(f"  [emergency question drawn, {args['placement']}] {args['stem']}")
             elif call["name"] == "show_emergency":
                 numbers = ", ".join(f"{h['label']}: {h['number']}" for h in args["hotlines"])
                 print(f"  [EMERGENCY {args['placement']}] {args['stem']}  {numbers}")
@@ -95,7 +97,7 @@ async def run(args: argparse.Namespace) -> None:
             text = input("\nyou> ").strip()
             if text in ("", "quit", "exit"):
                 break
-        result = await graph.ainvoke({"messages": [HumanMessage(content=text)], "mode": args.mode}, config)
+        result = await graph.ainvoke({"messages": [HumanMessage(content=text)]}, config)
         _print_new(result, seen)
         while (question := await _question(graph, config)) is not None:
             print(f"  [{question['kind']} question, {question['placement']}] {question['stem']}")
@@ -132,7 +134,6 @@ def main() -> None:
     parser.add_argument("--offline", action="store_true", help="scripted model and recorded V2 answers")
     parser.add_argument("--scenario", help="play a scripted scenario from fixtures/scenarios")
     parser.add_argument("--list", action="store_true", help="list the scenarios")
-    parser.add_argument("--mode", choices=["agent_led", "relay"], default="agent_led")
     asyncio.run(run(parser.parse_args()))
 
 

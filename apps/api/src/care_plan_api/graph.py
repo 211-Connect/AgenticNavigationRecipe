@@ -1,18 +1,22 @@
-"""The care plan agent: one LangGraph graph, five steps.
+"""The care plan agent: one LangGraph graph, one path (agent-led).
 
-    read -> search -> (ask) -> present
-              ^---------'
+    route -> fan_out -> search -> (ask) -> present
+                          ^-------'
+    route -> apply_actions
 
-* read     the model fills the care plan (structured output), and writes one query per
-           urgency level.
-* search   one V2 call per urgency level, in parallel, plus one call with the person's own
-           words that is read only for the emergency question.
-* ask      a LangGraph interrupt with V2's question. A tapped option is applied as it is,
-           with no model call. Typed text goes back to read.
+* fan_out  a new message starts three things at once:
+           ack     one or two short sentences, streamed, before any search;
+           triage  V2's emergency check on the person's own words. Its question is drawn
+                   the moment V2 answers (the ask_emergency card), before read finishes;
+           read    the model fills the care plan and writes one query per urgency level.
+* search   one V2 call per urgency level, in parallel, with clarify=never. With no
+           confident need, only a query goes and V2's own question is relayed.
+* ask      a LangGraph interrupt. A tapped option is applied as it is, with no model call.
+           Typed text is a new message: it goes back to fan_out, so triage runs on it.
 * present  draws the cards (UI tool calls) and writes one or two sentences.
 * apply_actions  add / dismiss / remove from a card: no model call, no V2 call.
 
-V2 picks the questions; the agent relays them and writes the answers back into the URL.
+Triage, the hotlines and U-0 are plain code: the model never writes a crisis question.
 """
 
 from __future__ import annotations
@@ -58,6 +62,7 @@ from v2_client import (
 )
 
 from .contract import (
+    ASK_EMERGENCY,
     SHOW_EMERGENCY,
     SHOW_RESOURCES,
     Action,
@@ -91,11 +96,13 @@ class AgentState(TypedDict, total=False):
     care_plan: dict[str, Any]
     actions: list[dict[str, Any]]
     v2_calls: list[dict[str, Any]]
-    mode: str
     #: Agent bookkeeping.
     turn: int
-    checked_turn: int
     queries: dict[str, str]
+    #: What the ack said this turn, so the reply does not say it again.
+    ack_text: str
+    #: The emergency question triage found this turn (a QuestionPayload), already drawn.
+    triage_question: dict[str, Any] | None
     asked: list[str]
     questions_asked: int
     pending_question: dict[str, Any] | None
@@ -112,7 +119,6 @@ class SharedOutput(TypedDict, total=False):
     care_plan: dict[str, Any]
     actions: list[dict[str, Any]]
     v2_calls: list[dict[str, Any]]
-    mode: str
 
 
 def _humans(state: AgentState) -> list[HumanMessage]:
@@ -163,16 +169,13 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
         plan.locale = v2.locale
         return plan
 
-    def mode_of(state: AgentState) -> str:
-        return state.get("mode") or settings.default_mode
+    # ---- route: a tap, a new message, or nothing to do ----
 
-    # ---- entry: a tap, a new message, or nothing to do ----
-
-    def entry(state: AgentState) -> str:
+    def route(state: AgentState) -> str:
         if state.get("actions"):
             return "apply_actions"
         if len(_humans(state)) > state.get("turn", 0):
-            return "read"
+            return "fan_out"
         return END
 
     async def apply_actions(state: AgentState) -> dict[str, Any]:
@@ -181,11 +184,45 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
             plan = apply_action(plan, Action.model_validate(raw))
         return {"care_plan": plan.model_dump(), "actions": []}
 
-    # ---- read ----
+    # ---- fan_out: ack, triage and read at once ----
 
-    async def read(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+    async def triage(words: str, turn: int, config: RunnableConfig):
+        """V2's emergency check on the person's own words: no urgency, clarify=never, limit=1.
+
+        A caller urgency hides V2's emergency question, and the model's 2 to 6 words could
+        hide the danger, so this is its own call. Its answer is read only for the emergency
+        question, which is drawn here, the moment V2 answers, ahead of everything else.
+        """
+        params = SearchParams(query=words, clarify="never", limit=CHECK_LIMIT)
+        try:
+            result = await v2.search(params)
+        except V2Error as error:
+            call = V2Call(url=error.url, purpose="emergency_check", status=error.status,
+                          query=params.query, turn=turn)
+            return call, None, []
+        response = result.response
+        call = V2Call(url=result.url, purpose="emergency_check", query=params.query,
+                      total=total_of(response), weak_match=response.weak_match, turn=turn)
+        question = emergency_question_of(response)
+        if question is None:
+            return call, None, []
+        payload = _question_payload(question, result.url)
+        # An interrupt reaches the page only when the run stops, after read and search. So
+        # the question is drawn now as a UI tool call; the interrupt that follows takes the
+        # answer, and a tap made before it arrives waits on the page.
+        drawn = await _draw(ASK_EMERGENCY, payload.model_dump(), config)
+        return call, payload, drawn
+
+    async def ack(text: str, config: RunnableConfig) -> AIMessage | None:
+        try:
+            return await model.ack(text, config)
+        except Exception:  # noqa: BLE001 - a lost ack must never cost the turn
+            return None
+
+    async def fan_out(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         humans = _humans(state)
         turn = len(humans)
+        words = _text(humans[-1])
         transcript = [
             m
             for m in state.get("messages", [])
@@ -193,15 +230,23 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
             or (isinstance(m, AIMessage) and m.content and not m.tool_calls)
         ]
         plan = plan_of(state)
-        update = sanitize(await model.read(transcript, plan, config))
-        plan = apply_update(plan, update, turn, take_needs=mode_of(state) == "agent_led")
+        acked, (check, question, drawn), update = await asyncio.gather(
+            ack(words, config),
+            triage(words[:MAX_QUERY_CHARS], turn, config),
+            model.read(transcript, plan, config),
+        )
+        plan = apply_update(plan, sanitize(update), turn)
+        calls = [*(state.get("v2_calls") or []), check.model_dump()]
         return {
             "care_plan": plan.model_dump(),
+            "v2_calls": calls,
             "turn": turn,
             "queries": {q.urgency: q.query for q in update.search_queries},
             # New words: answers remembered for the old words must not hide a question.
             "asked": [],
-            "mode": mode_of(state),
+            "ack_text": str(acked.content) if acked else "",
+            "triage_question": question.model_dump() if question else None,
+            "messages": [*drawn, *([acked] if acked else [])],
         }
 
     # ---- search ----
@@ -226,7 +271,8 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
         queries = state.get("queries") or {}
         asked = list(state.get("asked") or [])
         needs = sendable_needs(plan)
-        relay = mode_of(state) == "relay" or not needs
+        # No confident need: only a query goes, and V2's own question is relayed.
+        relay = not needs
         place = plan.place
         where: dict[str, Any] = {}
         if place and place.region:
@@ -236,11 +282,6 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
 
         # (purpose, the needs the call is for, its parameters)
         jobs: list[tuple[str, list[PlanNeed], SearchParams]] = []
-        if state.get("checked_turn", 0) != turn and _humans(state):
-            # The person's own words, once per message, read only for the emergency question.
-            # A rewritten query could hide danger, so this is the one call that sends them.
-            words = _text(_humans(state)[-1])[:MAX_QUERY_CHARS]
-            jobs.append(("emergency_check", [], SearchParams(query=words, clarify="never", limit=CHECK_LIMIT)))
         if plan.danger:
             # The one place the agent acts before V2 does: it heard danger, so it says so.
             written = next(iter(queries.values()), None)
@@ -310,27 +351,30 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
                 if code not in to_present:
                     to_present.append(code)
 
-        # Decide. An emergency question in any answer comes first.
+        # Decide. An emergency question comes first: triage's, then any a search brought.
         pending: QuestionPayload | None = None
         card: ShowEmergencyArgs | None = None
-        emergencies = [
-            (question, url)
+        triaged = state.get("triage_question")
+        emergencies = [QuestionPayload.model_validate(triaged)] if triaged else []
+        emergencies += [
+            _question_payload(question, url)
             for response, url in answered
             if (question := emergency_question_of(response)) is not None
         ]
         if plan.danger:
             # U-0 was sent, so V2's hotline-only answer is the one to show: a question with
             # answers would ask what the person already said.
-            emergencies.sort(key=lambda item: bool(visible_options(item[0])))
-        for question, url in emergencies:
-            payload = _question_payload(question, url)
+            emergencies.sort(key=lambda payload: bool(payload.options))
+        for payload in emergencies:
             if payload.options and not plan.danger:
-                if question.id not in asked:
+                if payload.id not in asked:
                     pending = payload
             else:
-                # Hotlines only (a caller U-0): nothing to answer, so it is a card.
+                # Hotlines only (a caller U-0): nothing to answer, so it is a card. It closes
+                # the question triage drew, which nobody needs to answer now.
                 card = ShowEmergencyArgs(stem=payload.stem, hotlines=payload.hotlines,
-                                         placement=payload.placement, v2_url=url)
+                                         placement=payload.placement, v2_url=payload.v2_url,
+                                         replaces=triaged["id"] if triaged else None)
             break
         if pending is None and relay_answer and state.get("questions_asked", 0) < settings.question_limit:
             response, url = relay_answer
@@ -345,7 +389,6 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
         return {
             "care_plan": plan.model_dump(),
             "v2_calls": [c.model_dump() for c in calls],
-            "checked_turn": turn,
             "to_present": to_present,
             "pending_question": pending.model_dump() if pending else None,
             "emergency_card": card.model_dump() if card else state.get("emergency_card"),
@@ -378,7 +421,7 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
         if payload.kind != "emergency":
             out["questions_asked"] = state.get("questions_asked", 0) + 1
         if answer.other and answer.other.strip():
-            # New text goes back to read, so the emergency check runs on it too.
+            # New words are a new message: fan_out runs, and triage checks them too.
             out["messages"] = [HumanMessage(content=answer.other.strip())]
             return out
         question = Question(
@@ -400,7 +443,7 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
         return out
 
     def after_ask(state: AgentState) -> str:
-        return "read" if len(_humans(state)) > state.get("turn", 0) else "search"
+        return "fan_out" if len(_humans(state)) > state.get("turn", 0) else "search"
 
     # ---- present ----
 
@@ -454,6 +497,7 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
                 f"Case notes: {notes}",
                 f"A question card follows your message: {'yes' if state.get('pending_question') else 'no'}",
                 f"Search problem: {state.get('search_error') or 'none'}",
+                f"You already said, at the start of this turn: {state.get('ack_text') or 'nothing'}",
             ])
             last = _text(_humans(state)[-1]) if _humans(state) else ""
             messages.append(await model.reply(context, last, config))
@@ -466,14 +510,14 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
 
     builder = StateGraph(AgentState, output_schema=SharedOutput)
     builder.add_node("apply_actions", apply_actions)
-    builder.add_node("read", read)
+    builder.add_node("fan_out", fan_out)
     builder.add_node("search", search)
     builder.add_node("ask", ask)
     builder.add_node("present", present)
-    builder.add_conditional_edges(START, entry, {"apply_actions": "apply_actions", "read": "read", END: END})
+    builder.add_conditional_edges(START, route, {"apply_actions": "apply_actions", "fan_out": "fan_out", END: END})
     builder.add_edge("apply_actions", END)
-    builder.add_edge("read", "search")
+    builder.add_edge("fan_out", "search")
     builder.add_conditional_edges("search", after_search, {"ask": "ask", "present": "present"})
-    builder.add_conditional_edges("ask", after_ask, {"read": "read", "search": "search"})
+    builder.add_conditional_edges("ask", after_ask, {"fan_out": "fan_out", "search": "search"})
     builder.add_conditional_edges("present", after_present, {"ask": "ask", END: END})
     return builder.compile(checkpointer=checkpointer or MemorySaver())

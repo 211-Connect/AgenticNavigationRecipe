@@ -77,6 +77,18 @@ test('the veteran: a carousel of options per need, then a care plan built from t
   await expect(plan.getByTestId('v2-calls')).not.toContainText('x-api-key=');
 });
 
+test('the ack shows first, before any card, and the reply does not repeat it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'The veteran' }).click();
+  const ack = page.getByText('Thank you for telling me. I am looking for help for you now.');
+  await expect(ack).toBeVisible();
+  // The model is still reading: no card yet.
+  await expect(page.getByTestId('resource-group')).toHaveCount(0);
+  await expect(page.getByTestId('resource-group')).toHaveCount(2);
+  await expect(page.getByText(/Thank you for your service/)).toBeVisible();
+  await expect(ack).toHaveCount(1);
+});
+
 test('two urgency levels make two groups of calls', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Home from hospital' }).click();
@@ -96,7 +108,8 @@ test('the emergency question opens as a popup with tap-to-call hotlines', async 
   await expect(popup).toContainText('Are you or someone else in danger right now?');
   await expect(popup.getByRole('link', { name: /Call 988/ })).toHaveAttribute('href', 'tel:988');
   await expect(popup.getByRole('link', { name: /Call 911/ })).toHaveAttribute('href', 'tel:911');
-  // It comes first: no cards yet.
+  // It comes first, while the model is still reading: no cards yet. The tap is made now,
+  // before the run stops, and is held until the agent asks for it.
   await expect(page.getByTestId('resource-group')).toHaveCount(0);
 
   await popup.getByRole('button', { name: 'Yes, I am in danger' }).click();

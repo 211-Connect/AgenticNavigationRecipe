@@ -2,10 +2,10 @@
 
 import { CopilotChat, CopilotKitProvider, useAgent, useInterrupt, useRenderTool } from '@copilotkit/react-core/v2';
 import { ClipboardList, SquarePen } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { z } from 'zod';
 
-import type { QuestionPayload, ShowEmergencyArgs, ShowResourcesArgs } from '@care-plan/ui-types';
+import type { QuestionAnswer, QuestionPayload, ShowEmergencyArgs, ShowResourcesArgs } from '@care-plan/ui-types';
 
 import { CarePlanCard } from '@/components/care-plan-card';
 import { EmergencyCard } from '@/components/emergency-box';
@@ -15,14 +15,45 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { splitNeeds } from '@/lib/plan';
 import { STARTERS } from '@/lib/starters';
+import { EmergencyHoldProvider, useEmergencyHold } from '@/lib/emergency-hold';
 import { AGENT_ID, CarePlanProvider, useCarePlan } from '@/lib/use-care-plan';
 import { cn } from '@/lib/utils';
 
 /**
- * The page side of the AG-UI contract. Three registrations cover the whole of it:
+ * V2's emergency question, drawn the moment triage returns: before the model has finished
+ * reading, and before any card. A tap waits in the hold until the interrupt takes it.
+ */
+function EmergencyQuestion({ question, callId }: { question: Partial<QuestionPayload>; callId: string }) {
+  const hold = useEmergencyHold();
+  const id = question.id;
+  useEffect(() => {
+    if (id) hold.draw(id, callId);
+  }, [hold, id, callId]);
+  const status = useSyncExternalStore(hold.subscribe, () => hold.status(callId), () => 'open');
+  if (!id || !question.stem || status !== 'open') return null;
+  return <QuestionCard question={question as QuestionPayload} onAnswer={(answer) => hold.answer(callId, answer)} />;
+}
+
+/**
+ * The interrupt that takes an answer. An emergency question already on screen draws
+ * nothing new: the interrupt sends its held tap, or the next one.
+ */
+function InterruptQuestion({ question, resolve }: { question: QuestionPayload; resolve: (answer: QuestionAnswer) => void }) {
+  const hold = useEmergencyHold();
+  const drawn = question.kind === 'emergency' && hold.isDrawn(question.id);
+  useEffect(() => {
+    if (drawn) hold.claim(question.id, resolve);
+  }, [drawn, hold, question.id, resolve]);
+  if (drawn) return null;
+  return <QuestionCard key={question.id} question={question} onAnswer={resolve} />;
+}
+
+/**
+ * The page side of the AG-UI contract. Four registrations cover the whole of it:
  *
  *   TOOL_CALL_*  show_resources / show_emergency  ->  useRenderTool draws the card
  *                (show_resources carries an OpenUI Lang program: see openui/library.tsx)
+ *   TOOL_CALL_*  ask_emergency                    ->  V2's emergency question, at once
  *   STATE_SNAPSHOT  the care plan and V2 URLs     ->  useAgent reads it (see useCarePlan)
  *   interrupt  a question V2 asked                ->  useInterrupt shows tap-to-answer options
  *
@@ -45,12 +76,22 @@ function AgentUi() {
     },
     [],
   );
+  useRenderTool(
+    {
+      name: 'ask_emergency',
+      parameters: z.custom<QuestionPayload>(),
+      render: ({ parameters, toolCallId }) => (
+        <EmergencyQuestion key={toolCallId} callId={toolCallId} question={parameters ?? {}} />
+      ),
+    },
+    [],
+  );
   useInterrupt({
     agentId: AGENT_ID,
     render: ({ event, resolve }) => {
       const raw = event.value as QuestionPayload | string;
       const question: QuestionPayload = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      return <QuestionCard key={question.id} question={question} onAnswer={(answer) => void resolve(answer)} />;
+      return <InterruptQuestion key={question.id} question={question} resolve={(answer) => void resolve(answer)} />;
     },
   });
   return null;
@@ -77,34 +118,6 @@ function Starters() {
           </Button>
         ))}
       </div>
-    </div>
-  );
-}
-
-function ModeToggle() {
-  const { mode, setMode, running } = useCarePlan();
-  const modes = [
-    { id: 'agent_led', label: 'Agent-led', hint: 'The model fills needs and urgency; only the emergency question can come back.' },
-    { id: 'relay', label: 'Relay', hint: 'The model sends only a query and relays the questions V2 asks.' },
-  ] as const;
-  return (
-    <div role="group" aria-label="Mode" className="flex rounded-lg border border-border p-0.5 text-sm md:text-xs">
-      {modes.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          title={item.hint}
-          aria-pressed={mode === item.id}
-          disabled={running}
-          onClick={() => setMode(item.id)}
-          className={cn(
-            'min-h-11 flex-1 rounded-md px-3 font-medium focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none md:min-h-0 md:flex-none md:px-2.5 md:py-1',
-            mode === item.id ? 'bg-brand text-brand-foreground' : 'text-muted-foreground hover:bg-muted',
-          )}
-        >
-          {item.label}
-        </button>
-      ))}
     </div>
   );
 }
@@ -166,10 +179,6 @@ function PlanSheet() {
           </DialogDescription>
           <div aria-hidden="true" className="mx-auto h-1 w-10 shrink-0 rounded-full bg-border" />
           <CarePlanCard />
-          <div className="flex flex-col gap-1.5 border-t border-border pt-3">
-            <p className="text-xs text-muted-foreground">How the agent searches, from the next message on</p>
-            <ModeToggle />
-          </div>
         </DialogContent>
       </Dialog>
     </>
@@ -219,6 +228,7 @@ export function CarePlanApp() {
       enableInspector={false}
     >
       <CarePlanProvider>
+        <EmergencyHoldProvider>
         <AgentUi />
         <div className="mx-auto flex h-dvh max-w-7xl flex-col pt-[env(safe-area-inset-top)]">
           <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2 md:py-3">
@@ -230,7 +240,7 @@ export function CarePlanApp() {
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <NewChatButton onNewChat={() => setChat((n) => n + 1)} />
-              {wide ? <ModeToggle /> : <PlanSheet />}
+              {!wide && <PlanSheet />}
             </div>
           </header>
           <div className="flex min-h-0 flex-1">
@@ -247,6 +257,7 @@ export function CarePlanApp() {
             )}
           </div>
         </div>
+        </EmergencyHoldProvider>
       </CarePlanProvider>
     </CopilotKitProvider>
   );

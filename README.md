@@ -43,9 +43,9 @@ recorded V2 answers, and the six example buttons above the chat all work.
 | --- | --- |
 | The veteran | Several needs in one V2 call. Services that cover every need come first. |
 | Home from hospital | Urgency is held per need. Needs that share a level go in one call. |
-| Shutoff notice | Same-day urgency. The emergency check runs and its question is relayed. |
+| Shutoff notice | Same-day urgency. Triage's soft emergency question is a card, not a popup. |
 | WIC office | A named program. The need reorders results and never filters them. |
-| Not safe at home | The emergency question comes first, as a popup with tap-to-call hotlines. |
+| Not safe at home | The emergency question comes first, as a popup with tap-to-call hotlines, while the model is still reading. |
 | Not sure | The model is not confident, so only a query goes and V2 asks the question. |
 
 Beside each value in the care plan the page shows V2's echo: `caller` or `inferred`, and
@@ -68,38 +68,63 @@ A reader on another stack copies `v2_client` and `sune` and replaces the rest.
 
 ## How a turn works
 
-One graph, five steps (`apps/api/src/care_plan_api/graph.py`):
+One graph, one path (`apps/api/src/care_plan_api/graph.py`):
 
-1. **Read.** The model fills the care plan through one tool call: needs (only when it is
-   confident), urgency per need, stance, characteristics, barriers, and case notes for what no
-   code holds. It also writes one short search query per urgency level.
-2. **Search.** One V2 call per urgency level, in parallel, with `clarify=never`. One more call
-   sends the person's own words with `limit=1`. It is read only for the emergency question.
-3. **Ask.** A question from V2 becomes an interrupt. A tapped option is written into the next
-   URL as it is, with no model call. Typed text goes back to Read.
+```
+START ─► route
+          ├─ card tap ───► apply_actions ─────────────────────────► END   (no model, no V2)
+          └─ new message ► fan_out ─► search ─► (ask) ─► present ─► END
+                             ├─ ack     streamed at once
+                             ├─ triage  V2: the person's own words; its question is drawn at once
+                             └─ read    the model fills the care plan
+```
+
+1. **Fan out.** A new message starts three things together:
+   - **Ack.** The same model, with a small fixed prompt and a 60-token cap, streams one or
+     two short sentences: the message was heard, and what happens next. No safety advice,
+     no phone numbers, no promises.
+   - **Triage.** V2's emergency check: the person's own words, no urgency, `clarify=never`,
+     `limit=1`. Its answer is read only for the emergency question, which is drawn the
+     moment V2 answers (the `ask_emergency` card), before the model has finished reading.
+   - **Read.** The model fills the care plan through one tool call: needs (only when it is
+     confident), urgency per need, stance, characteristics, barriers, and case notes for
+     what no code holds. It also writes one short search query per urgency level.
+2. **Search.** One V2 call per urgency level, in parallel, with `clarify=never`. When no
+   need is confident, only a query goes, and V2's own question is relayed.
+3. **Ask.** A question becomes an interrupt. The emergency question comes first. A tapped
+   option is written into the next URL as it is, with no model call. Typed text is a new
+   message, so it goes back to fan out, and triage runs on it.
 4. **Present.** Cards are UI tool calls (`show_resources`, `show_emergency`). Then one or two
-   sentences of reply.
+   sentences of reply, which is told what the ack said so it does not say it again.
 5. **Actions.** Add, Dismiss and Remove write to shared state and are applied by a reducer
-   node: no model call, no V2 call.
+   node: no model call, no V2 call, no triage.
 
-V2 picks the questions. The agent relays them and writes the answers back into the URL.
+### The emergency question reaches the page first
 
-### Two modes
+`ag-ui-langgraph` sends an interrupt only when the run stops, which is after read and
+search. So the question travels twice:
 
-The toggle in the header sets the mode for the next message.
+- **`ask_emergency`**, a UI tool call drawn by triage the moment V2 answers. Its arguments
+  are the same `QuestionPayload` the interrupt carries. This is what the person sees: the
+  popup, or the soft card.
+- **The interrupt**, at the end of the run, which takes the answer. It draws nothing new.
+  A tap made before it arrives is held on the page (`apps/web/src/lib/emergency-hold.tsx`)
+  and sent the moment it does.
 
-- **Agent-led** (default): the model fills `needs` and `urgency` and sends `clarify=never`,
-  so only the emergency question can come back.
-- **Relay**: the model sends only `query` and relays the questions V2 asks.
+When the model itself hears immediate danger, `U-0` is sent, and V2's hotline card
+(`show_emergency`) closes the question through its `replaces` field: nobody has to answer
+what they already said.
 
-When the model is not confident about any need, agent-led mode falls back to relay for that
-message: only a query goes, and V2's own question asks.
+### One mode
+
+There is one path: the model fills `needs` and `urgency` and sends `clarify=never`, so only
+the emergency question can come back. When the model is not confident about any need,
+only a query goes for that message, and V2's own question asks.
 
 ## Planned: the next flow
 
-**Status: agreed on 2026-11-26, not built yet.** Everything above describes the code as it is.
-When this is built, it replaces "How a turn works" and "Two modes", and the README is
-rewritten to match.
+**Status: agreed on 2026-11-26.** Step 1 of the build order (ack and triage, one mode) is
+built, and "How a turn works" above describes it. Steps 2 to 5 are not built yet.
 
 ### What was decided
 
@@ -266,8 +291,12 @@ latency guide:
 - The model name is the same on every call: no `:nitro`, no fixed `provider.order`. Either
   breaks the provider pinning.
 - `data_collection: "deny"` leaves fewer providers and can cost some speed. It stays.
-- To check before relying on it: whether Anthropic models need `cache_control` markers
-  for OpenRouter to cache their prompts.
+- Checked on 2026-11-26 against OpenRouter's prompt-caching page: Anthropic models are
+  **not** cached automatically. A request must carry `cache_control`, either one top-level
+  `cache_control` field (OpenRouter then marks the last cacheable block) or markers on up to
+  four content blocks. The default lifetime is 5 minutes (`"ttl": "1h"` extends it), and
+  prompts under the model's minimum (512 tokens on Sonnet 5.5) are never cached. Step 1 does
+  not send `cache_control` yet. `session_id` and `preferred_max_latency` are sent.
 
 ### What changes from today's guarantees
 
@@ -297,10 +326,11 @@ model and recorded V2 answers.
 
 | Feature | AG-UI event | Agent side | Page side |
 | --- | --- | --- | --- |
-| Short reply | `TEXT_MESSAGE_*` | the reply step | the default chat message |
+| Ack and short reply | `TEXT_MESSAGE_*` | `fan_out` (the ack) and the reply step | the default chat message |
 | Resource and emergency cards | `TOOL_CALL_*` | a UI tool call whose arguments are the card data | `useRenderTool` |
 | Search results as a carousel | inside `show_resources`: its `ui` argument | an OpenUI Lang program, written by code | the OpenUI `Renderer` and the page's component library |
 | Care plan, intent echo, V2 URLs | `STATE_SNAPSHOT` | the graph's shared state | `useAgent` |
+| Emergency question, at once | `TOOL_CALL_*` (`ask_emergency`) | triage, inside `fan_out` | `useRenderTool`; a tap is held until the interrupt |
 | Questions | `CUSTOM on_interrupt`, then a resumed run | `interrupt()` | `useInterrupt` |
 | Add, dismiss, remove | a state write, then a run | the `apply_actions` node | `agent.setState` |
 | Start, end, errors | `RUN_STARTED`, `RUN_FINISHED`, `RUN_ERROR` | `ag-ui-langgraph` | loading and error states |
@@ -314,7 +344,7 @@ What a fork changes:
 - **Another agent framework** only has to emit these events on `POST /agent`.
 - **Another web server** only has to forward them (`apps/web/src/app/api/copilotkit`). This is
   where sign-in and rate limits go.
-- **Another client** only has to read them and know the two UI tool names.
+- **Another client** only has to read them and know the three UI tool names.
 
 ## Search results: an OpenUI carousel
 
@@ -412,7 +442,6 @@ uv run care-plan                      # OpenRouter and live V2, needs .env
 | `V2_LOCALE` | Exactly one supported language code, such as `en` or `es`. |
 | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | Your key, and any model with reliable tool calling. |
 | `DEMO_OFFLINE` | `1` for the scripted model and recorded V2 answers. |
-| `DEFAULT_MODE` | `agent_led` or `relay`. |
 | `AGENT_URL` | Web server only: where the agent server is. Compose sets it. |
 
 ## What V2 does that this relies on

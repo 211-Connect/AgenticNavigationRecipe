@@ -25,7 +25,9 @@ export default defineConfig({
       // The reply takes a moment, as a streamed one does: cards appear while the run is
       // still going. Taps must work once it ends (they did not, when cards kept their own
       // run status: a listener added mid-run never hears the run finish).
-      env: { DEMO_OFFLINE: '1', OFFLINE_REPLY_DELAY_MS: '1500' },
+      // The read takes a moment too, so the ack and the emergency question show while the
+      // model is still reading, and a tap on the question is held until the run stops.
+      env: { DEMO_OFFLINE: '1', OFFLINE_REPLY_DELAY_MS: '1500', OFFLINE_READ_DELAY_MS: '1500' },
       url: `http://localhost:${API_PORT}/health`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

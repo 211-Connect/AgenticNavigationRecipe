@@ -1,6 +1,7 @@
 """What goes inside the AG-UI events. AG-UI fixes the envelope; these models fix the contents.
 
-* `show_resources` and `show_emergency` are the UI tools: their arguments are card data.
+* `show_resources`, `show_emergency` and `ask_emergency` are the UI tools: their arguments
+  are card data.
 * `SharedState` is the agent state the page reads (STATE_SNAPSHOT) and writes actions into.
 * `QuestionPayload` is the value of an interrupt; `QuestionAnswer` resumes it.
 
@@ -17,8 +18,9 @@ from sune import CarePlan, Resource, V2Call
 
 SHOW_RESOURCES = "show_resources"
 SHOW_EMERGENCY = "show_emergency"
-
-Mode = Literal["agent_led", "relay"]
+#: V2's emergency question, drawn the moment triage returns (its args are a QuestionPayload).
+#: The interrupt that follows at the end of the run takes the answer.
+ASK_EMERGENCY = "ask_emergency"
 Placement = Literal["popup", "before_results", "with_results"]
 
 
@@ -54,6 +56,9 @@ class ShowEmergencyArgs(BaseModel):
     hotlines: list[Hotline] = Field(default_factory=list)
     placement: Placement = "popup"
     v2_url: str | None = None
+    #: The id of an emergency question drawn earlier (`ask_emergency`) that this card
+    #: closes: the hotlines already answer it, so nobody has to.
+    replaces: str | None = None
 
 
 class QuestionOption(BaseModel):
@@ -85,7 +90,7 @@ class QuestionAnswer(BaseModel):
 
     #: The `value` of each tapped option.
     picked: list[str] = Field(default_factory=list)
-    #: Typed text. It goes back through Read, so the emergency check runs again.
+    #: Typed text. It is a new message, so triage runs on it.
     other: str | None = None
     #: Skip, or "None of these".
     skipped: bool = False
@@ -100,12 +105,11 @@ class Action(BaseModel):
 
 
 class SharedState(BaseModel):
-    """The agent state the page shares. The page writes only `actions` and `mode`."""
+    """The agent state the page shares. The page writes only `actions`."""
 
     care_plan: CarePlan = Field(default_factory=CarePlan)
     actions: list[Action] = Field(default_factory=list)
     v2_calls: list[V2Call] = Field(default_factory=list)
-    mode: Mode = "agent_led"
 
 
 class UiContract(BaseModel):

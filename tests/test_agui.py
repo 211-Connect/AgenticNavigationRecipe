@@ -24,22 +24,25 @@ from .support import BASE_URL, TENANT, CountingModel, user_text
 
 pytestmark = pytest.mark.usefixtures("v2_mock")
 
-SHARED_KEYS = {"messages", "tools", "care_plan", "actions", "v2_calls", "mode"}
+SHARED_KEYS = {"messages", "tools", "care_plan", "actions", "v2_calls"}
 
 
 class Wire:
     """Drive the agent the way an AG-UI client does: RunAgentInput in, events out."""
 
-    def __init__(self):
-        self.model = CountingModel()
-        v2 = V2Client(BASE_URL, TENANT, api_key="test-key", http=httpx.AsyncClient())
+    def __init__(self, model: CountingModel | None = None, http: httpx.AsyncClient | None = None):
+        self.model = model or CountingModel()
+        v2 = V2Client(BASE_URL, TENANT, api_key="test-key", http=http or httpx.AsyncClient())
         graph = build_graph(self.model, v2, Settings(_env_file=None, demo_offline=True))
         self.agent = LangGraphAgent(name="care_plan", graph=graph)
         self.thread = str(uuid.uuid4())
         self.messages: list[Any] = []
         self.state: dict[str, Any] = {}
 
-    async def run(self, text: str | None = None, state: dict | None = None, resume: Any = None):
+    async def run(
+        self, text: str | None = None, state: dict | None = None, resume: Any = None,
+        on_event: Any = None,
+    ):
         if text:
             self.messages.append(UserMessage(id=str(uuid.uuid4()), role="user", content=text))
         forwarded = {"command": {"resume": json.dumps(resume)}} if resume is not None else {}
@@ -56,6 +59,8 @@ class Wire:
             if data["type"] == "MESSAGES_SNAPSHOT":
                 self.messages = event.messages
             events.append(data)
+            if on_event:
+                on_event(data)
         return events
 
 
@@ -73,10 +78,12 @@ async def test_a_turn_is_a_stream_of_agui_events():
     assert [e["tool_call_name"] for e in starts] == ["show_resources", "show_resources"]
     args = json.loads(next(e for e in events if e["type"] == "TOOL_CALL_ARGS")["delta"])
     assert args["need_code"] == "N-HOU-02" and args["resources"][0]["name"]
-    # The reply is a text message, after the cards.
-    assert seen.index("TEXT_MESSAGE_START") > seen.index("TOOL_CALL_END")
-    text = "".join(e["delta"] for e in events if e["type"] == "TEXT_MESSAGE_CONTENT")
-    assert text.startswith("Thank you for your service")
+    # Two text messages: the ack before any card, the reply after them.
+    starts = [i for i, kind in enumerate(seen) if kind == "TEXT_MESSAGE_START"]
+    assert len(starts) == 2
+    assert starts[0] < seen.index("TOOL_CALL_START") and starts[1] > seen.index("TOOL_CALL_END")
+    texts = [e["delta"] for e in events if e["type"] == "TEXT_MESSAGE_CONTENT"]
+    assert texts[-1].startswith("Thank you for your service")
     # The care plan and the V2 URLs travel as shared state.
     final = [e for e in events if e["type"] == "STATE_SNAPSHOT"][-1]["snapshot"]
     assert [n["code"] for n in final["care_plan"]["needs"]] == ["N-HOU-02", "N-WRK-01"]
@@ -99,7 +106,10 @@ async def test_a_question_is_an_interrupt_and_the_answer_resumes_the_run():
     question = interrupt["value"] if isinstance(interrupt["value"], dict) else json.loads(interrupt["value"])
     assert (question["kind"], question["placement"]) == ("emergency", "popup")
     assert [h["number"] for h in question["hotlines"]] == ["988", "911"]
-    assert "TOOL_CALL_START" not in types(events) and "TEXT_MESSAGE_START" not in types(events)
+    # The question was drawn before the interrupt, as ask_emergency, with the same id.
+    drawn = [e for e in events if e["type"] == "TOOL_CALL_START"]
+    assert [e["tool_call_name"] for e in drawn] == ["ask_emergency"]
+    assert types(events).index("TOOL_CALL_START") < events.index(interrupt)
     assert types(events)[-1] == "RUN_FINISHED"
 
     resumed = await wire.run(resume={"picked": ["U-0"]})

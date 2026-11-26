@@ -784,7 +784,7 @@
       "type": "object"
     },
     "SharedState": {
-      "description": "The agent state the page shares. The page writes only `actions` and `mode`.",
+      "description": "The agent state the page shares. The page writes only `actions`.",
       "properties": {
         "actions": {
           "items": {
@@ -795,15 +795,6 @@
         },
         "care_plan": {
           "$ref": "#/$defs/CarePlan"
-        },
-        "mode": {
-          "default": "agent_led",
-          "enum": [
-            "agent_led",
-            "relay"
-          ],
-          "title": "Mode",
-          "type": "string"
         },
         "v2_calls": {
           "items": {
@@ -835,6 +826,18 @@
           ],
           "title": "Placement",
           "type": "string"
+        },
+        "replaces": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Replaces"
         },
         "stem": {
           "title": "Stem",

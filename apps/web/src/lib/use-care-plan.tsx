@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 
 import type { Action, SharedState } from '@care-plan/ui-types';
 
-import { CarePlanContextObject as Context, type CarePlanContext, type Mode } from '@/lib/care-plan-context';
+import { CarePlanContextObject as Context, type CarePlanContext } from '@/lib/care-plan-context';
 
 export { useCarePlan } from '@/lib/care-plan-context';
 
@@ -53,18 +53,12 @@ export function CarePlanProvider({ children }: { children: ReactNode }) {
     [agent, copilotkit],
   );
 
-  const setMode = useCallback(
-    (mode: Mode) => agent.setState({ ...(agent.state ?? {}), mode }),
-    [agent],
-  );
-
   const plan = state.care_plan;
   const calls = state.v2_calls;
-  const mode = state.mode ?? 'agent_led';
   const hasMessages = agent.messages.length > 0;
   const value = useMemo<CarePlanContext>(
-    () => ({ plan, calls: calls ?? [], mode, ready: isReady, running, hasMessages, act, send, setMode }),
-    [plan, calls, mode, isReady, running, hasMessages, act, send, setMode],
+    () => ({ plan, calls: calls ?? [], ready: isReady, running, hasMessages, act, send }),
+    [plan, calls, isReady, running, hasMessages, act, send],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

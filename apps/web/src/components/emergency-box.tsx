@@ -1,12 +1,13 @@
 'use client';
 
 import { Phone } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { Hotline, QuestionOption, ShowEmergencyArgs } from '@care-plan/ui-types';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { useEmergencyHold } from '@/lib/emergency-hold';
 import { cn } from '@/lib/utils';
 
 /**
@@ -125,11 +126,16 @@ export function EmergencyBox({
 /**
  * The show_emergency UI tool: hotlines with nothing to answer (the person said they are in
  * danger, or the agent heard it). `popup` opens over the chat once; the card stays in the
- * chat after it is closed, so closing never takes the numbers away.
+ * chat after it is closed, so closing never takes the numbers away. When it `replaces` an
+ * emergency question drawn earlier, that question closes: the numbers answer it.
  */
 export function EmergencyCard({ args }: { args: Partial<ShowEmergencyArgs> }) {
   const popup = args.placement === 'popup';
   const [open, setOpen] = useState(popup);
+  const hold = useEmergencyHold();
+  useEffect(() => {
+    if (args.replaces) hold.close(args.replaces);
+  }, [hold, args.replaces]);
   if (!args.stem) return null;
   return (
     <>

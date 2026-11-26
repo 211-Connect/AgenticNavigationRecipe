@@ -27,8 +27,8 @@ const parse = (text: string) => {
 
 function withPlan(plan: CarePlan, overrides: Partial<CarePlanContext> = {}) {
   const value: CarePlanContext = {
-    plan, calls: [], mode: 'agent_led', ready: true, running: false, hasMessages: true,
-    act: vi.fn(async () => {}), send: vi.fn(async () => {}), setMode: vi.fn(), ...overrides,
+    plan, calls: [], ready: true, running: false, hasMessages: true,
+    act: vi.fn(async () => {}), send: vi.fn(async () => {}), ...overrides,
   };
   const wrapper = ({ children }: { children: ReactNode }) => (
     <CarePlanContextObject.Provider value={value}>{children}</CarePlanContextObject.Provider>

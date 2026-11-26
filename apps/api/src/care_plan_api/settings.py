@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-Mode = Literal["agent_led", "relay"]
 
 
 class Settings(BaseSettings):
@@ -31,9 +28,9 @@ class Settings(BaseSettings):
     #: Offline only: how long the scripted reply takes. A streamed reply takes seconds, and
     #: cards appear while it is still coming; the browser tests set this to be like that.
     offline_reply_delay_ms: int = 0
-    #: agent_led (default): the model fills needs and urgency and sends clarify=never.
-    #: relay: the model sends only a query and relays V2's questions.
-    default_mode: Mode = "agent_led"
+    #: Offline only: how long the scripted read takes. A real read takes seconds, and the
+    #: ack and the emergency question come before it ends.
+    offline_read_delay_ms: int = 0
     result_limit: int = 10
     #: Questions per person, not counting the emergency question. Matches Norse's guide.
     question_limit: int = 3

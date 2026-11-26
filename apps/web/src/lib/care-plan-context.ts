@@ -2,14 +2,11 @@
 
 import { createContext, useContext } from 'react';
 
-import type { Action, CarePlan, SharedState, V2Call } from '@care-plan/ui-types';
-
-export type Mode = NonNullable<SharedState['mode']>;
+import type { Action, CarePlan, V2Call } from '@care-plan/ui-types';
 
 export type CarePlanContext = {
   plan: CarePlan | undefined;
   calls: V2Call[];
-  mode: Mode;
   /** False until the runtime has answered: before that the agent is a stand-in. */
   ready: boolean;
   running: boolean;
@@ -17,7 +14,6 @@ export type CarePlanContext = {
   /** A tap on a card: a state write, then a run. No model call and no V2 call. */
   act: (action: Action) => Promise<void>;
   send: (text: string) => Promise<void>;
-  setMode: (mode: Mode) => void;
 };
 
 /** Kept apart from the provider so cards and tests can read it without the chat kit. */

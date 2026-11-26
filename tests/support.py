@@ -25,8 +25,13 @@ class CountingModel(ScriptedModel):
 
     def __init__(self, scenarios=None):
         super().__init__(scenarios)
+        self.acks = 0
         self.reads = 0
         self.replies = 0
+
+    async def ack(self, last_text, config):
+        self.acks += 1
+        return await super().ack(last_text, config)
 
     async def read(self, transcript, plan, config):
         self.reads += 1

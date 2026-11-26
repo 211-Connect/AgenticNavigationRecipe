@@ -1,4 +1,4 @@
-"""Step 3: the agent graph, with the scripted model and recorded V2 answers. No keys."""
+"""The agent graph, with the scripted model and recorded V2 answers. No keys."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ from urllib.parse import parse_qsl, urlsplit
 import pytest
 
 from sune import CarePlanUpdate, GroupQuery, NeedUpdate
+
+from care_plan_api.models import CANNED_ACK
 
 from .support import SCENARIOS, CountingModel, Session, user_text
 
@@ -60,7 +62,9 @@ async def test_cards_are_ui_tool_calls_and_the_reply_stays_short():
     resource = first["resources"][0]
     assert resource["phone"] and resource["directions_url"].startswith("https://www.google.com/maps/dir/")
     assert resource["attribution"].startswith("Washington 211")
-    assert len(s.replies()) == 1 and len(s.replies()[0].split(".")) <= 4
+    # The ack streams first; the reply after the cards does not repeat it.
+    ack, reply = s.replies()
+    assert ack == CANNED_ACK and reply != ack and len(reply.split(".")) <= 4
 
 
 async def test_one_call_per_urgency_level():
@@ -100,8 +104,10 @@ async def test_the_emergency_question_comes_first_with_v2s_own_hotlines():
         {"label": "Emergency", "number": "911"},
     ]
     assert [o["value"] for o in question["options"]] == ["U-0", "U-1", "U-2"]
-    # Nothing was shown before it: no cards, no reply.
-    assert s.tool_calls() == [] and s.replies() == []
+    # It was drawn at once, as ask_emergency; no resource card and no reply came before it.
+    (drawn,) = s.tool_calls()
+    assert drawn["name"] == "ask_emergency" and drawn["args"]["id"] == question["id"]
+    assert s.replies() == [CANNED_ACK]
 
 
 async def test_yes_i_am_in_danger_sends_u_0_and_shows_the_hotline_card():
@@ -135,6 +141,9 @@ async def test_when_the_model_hears_danger_it_sends_u_0_and_shows_hotlines_witho
     (card,) = s.tool_calls("show_emergency")
     assert card["args"]["stem"] == "If you are in danger, call now."
     assert [h["number"] for h in card["args"]["hotlines"]] == ["988", "911"]
+    # Triage drew its question before read heard the danger; the card closes it.
+    (drawn,) = s.tool_calls("ask_emergency")
+    assert card["args"]["replaces"] == drawn["args"]["id"]
 
 
 async def test_the_emergency_check_sends_the_persons_own_words_once_per_message():
@@ -195,22 +204,6 @@ async def test_typed_text_goes_back_to_read_and_is_checked_again():
     assert checks == [user_text("vague"), user_text("unsafe")]
     question = await s.question()
     assert question["kind"] == "emergency"
-
-
-async def test_relay_mode_sends_no_model_needs():
-    s = Session()
-    await s.say(user_text("wic"), mode="relay")
-    search = params(s.calls("search")[0]["url"])
-    assert search["query"] == "WIC office" and "needs" not in search and "clarify" not in search
-    # V2's own guess is shown with its echo, and is never sent back as a confirmed need.
-    guess = s.plan.need("N-FOD-02")
-    assert (guess.origin, guess.intent.source, guess.intent.state) == ("v2_inferred", "inferred", "use")
-    assert s.plan.need("N-HLT-06") is None  # state "ask": V2 would ask, so it is not shown as used
-    (cards,) = s.tool_calls("show_resources")
-    assert cards["args"]["need_code"] == "N-X" and len(cards["args"]["resources"]) == 4
-    # A with_results question comes after the cards.
-    question = await s.question()
-    assert (question["id"], question["placement"]) == ("narrow:N-FOD", "with_results")
 
 
 async def test_add_dismiss_and_remove_cost_no_model_call_and_no_v2_call():

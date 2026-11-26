@@ -53,20 +53,17 @@ def _merge_notes(existing: list[CodeNote], incoming: list[CodeDetail], turn: int
     return out
 
 
-def apply_update(
-    plan: CarePlan, update: CarePlanUpdate, turn: int, take_needs: bool = True
-) -> CarePlan:
-    """Fold what the model read into the plan. `take_needs` is False in relay mode."""
+def apply_update(plan: CarePlan, update: CarePlanUpdate, turn: int) -> CarePlan:
+    """Fold what the model read into the plan."""
     plan = plan.model_copy(deep=True)
-    if take_needs:
-        for item in update.needs:
-            need = plan.need(item.code)
-            if need is None:
-                need = PlanNeed(code=item.code, label=need_label(item.code), turn=turn)
-                plan.needs.append(need)
-            if item.urgency != "U-X":
-                need.urgency = item.urgency
-            need.barriers = _merge_notes(need.barriers, item.barriers, turn)
+    for item in update.needs:
+        need = plan.need(item.code)
+        if need is None:
+            need = PlanNeed(code=item.code, label=need_label(item.code), turn=turn)
+            plan.needs.append(need)
+        if item.urgency != "U-X":
+            need.urgency = item.urgency
+        need.barriers = _merge_notes(need.barriers, item.barriers, turn)
     if update.stance_direction:
         code = update.stance_direction
         plan.stance_direction = CodeNote(code=code, label=label_of(code), turn=turn)
