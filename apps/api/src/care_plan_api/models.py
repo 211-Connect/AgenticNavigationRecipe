@@ -40,12 +40,14 @@ def _quiet(config: RunnableConfig) -> RunnableConfig:
 class OpenRouterModel:
     """OpenRouter through LangChain's OpenAI-compatible chat model."""
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, http_client: Any = None):
+        """`http_client` is an httpx.AsyncClient; tests pass one that never leaves the process."""
         from langchain_openai import ChatOpenAI
 
         if not settings.openrouter_api_key:
             raise RuntimeError("OPENROUTER_API_KEY is not set (or run with DEMO_OFFLINE=1)")
         common: dict[str, Any] = {
+            **({"http_async_client": http_client} if http_client is not None else {}),
             "model": settings.openrouter_model,
             "api_key": settings.openrouter_api_key,
             "base_url": settings.openrouter_base_url,

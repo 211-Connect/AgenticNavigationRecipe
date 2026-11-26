@@ -18,7 +18,7 @@ install:
 dev:
 	@trap 'kill 0' INT TERM EXIT; \
 	uv run uvicorn care_plan_api.server:app --reload --port 8000 & \
-	AGENT_URL=http://localhost:8000/agent pnpm --filter web dev & \
+	AGENT_URL=http://localhost:8000/agent COPILOTKIT_TELEMETRY_DISABLED=true pnpm --filter web dev & \
 	wait
 
 dev-offline:

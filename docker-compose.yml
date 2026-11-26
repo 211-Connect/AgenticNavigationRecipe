@@ -26,6 +26,8 @@ services:
       dockerfile: apps/web/Dockerfile
     environment:
       AGENT_URL: http://api:8000/agent
+      # CopilotKit's runtime reports anonymous usage unless told not to.
+      COPILOTKIT_TELEMETRY_DISABLED: "true"
     ports:
       - "3000:3000"
     depends_on:
