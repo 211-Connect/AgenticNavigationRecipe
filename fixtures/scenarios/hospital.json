@@ -1,0 +1,49 @@
+{
+  "id": "hospital",
+  "title": "The 82-year-old just home from hospital",
+  "proves": "Urgency held per need; needs that share a level go in one call.",
+  "turns": [
+    {
+      "user": "My mom is 82 and just got home from the hospital. She needs help bathing and meals starting today, and at some point a walker.",
+      "read": {
+        "needs": [
+          {
+            "code": "N-DLC-01",
+            "urgency": "U-1"
+          },
+          {
+            "code": "N-FOD-04",
+            "urgency": "U-1"
+          },
+          {
+            "code": "N-DLC-04",
+            "urgency": "U-3"
+          }
+        ],
+        "search_queries": [
+          {
+            "urgency": "U-1",
+            "query": "in-home care meal delivery"
+          },
+          {
+            "urgency": "U-3",
+            "query": "walker medical equipment loan"
+          }
+        ],
+        "stance_direction": "S-DIR-SEEK",
+        "stance_relationship": "S-REL-CHILD",
+        "characteristics": [
+          {
+            "code": "E-AGE",
+            "value": "Older adult (60+)"
+          }
+        ],
+        "case_notes": [
+          "Just discharged from hospital"
+        ]
+      },
+      "reply": "That is a lot to take on the day she comes home. I looked for help with bathing and meals that can start today, and separately for a walker, which is less urgent."
+    }
+  ],
+  "answers": []
+}

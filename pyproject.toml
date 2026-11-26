@@ -1,0 +1,36 @@
+[project]
+name = "v2-care-plan-demo"
+version = "0.1.0"
+description = "Care plan demo for the Connect211 V2 Search API: LangGraph agent over AG-UI."
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["apps/api", "packages/v2_client", "packages/sune"]
+
+[tool.uv.sources]
+v2-client = { workspace = true }
+sune = { workspace = true }
+care-plan-api = { workspace = true }
+
+[dependency-groups]
+dev = [
+  "care-plan-api",
+  "v2-client",
+  "sune",
+  "pytest>=8",
+  "pytest-asyncio>=0.24",
+  "respx>=0.21",
+  "ruff>=0.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100

@@ -1,0 +1,116 @@
+{
+  "_meta": {
+    "recorded": "synthetic",
+    "note": "Hand-built from Norse-API docs/openapi/v2-search.openapi.json and the behaviours seen live on dev on 2026-11-25. Replace with tests/live_smoke.py --record once a dev key is available."
+  },
+  "request": {
+    "query": "My mom is 82 and just got home from the hospital. She needs help bathing and meals starting today, and at some point a walker.",
+    "clarify": "never",
+    "limit": "1"
+  },
+  "status": 200,
+  "body": {
+    "search": {
+      "took": 12,
+      "timed_out": false,
+      "_shards": {
+        "total": 1,
+        "successful": 1,
+        "skipped": 0,
+        "failed": 0
+      },
+      "hits": {
+        "total": {
+          "value": 18,
+          "relation": "eq"
+        },
+        "max_score": 9.92,
+        "hits": [
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-008",
+            "_score": 9.92,
+            "_source": {
+              "id": "fixture-008",
+              "service_at_location_id": "sal-fixture-008",
+              "service_id": "svc-fixture-008",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "In-Home Care Intake",
+              "description": "In-Home Care Intake. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-008",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "In-Home Care Intake",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Aging Services office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -117.42,
+                    47.658
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "108 Example Ave",
+                  "address_2": null,
+                  "city": "Spokane",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "99201"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-008",
+                "name": "Example Aging Services",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            }
+          }
+        ]
+      }
+    },
+    "facets": [],
+    "weak_match": false,
+    "intent": {
+      "query": "My mom is 82 and just got home from the hospital. She needs help bathing and meals starting today, and at some point a walker.",
+      "needs": [],
+      "urgency": {
+        "value": "U-X",
+        "source": "default",
+        "state": "drop"
+      }
+    },
+    "clarification": {
+      "rules_version": "fixture-rule-v1",
+      "questions": []
+    },
+    "model_version": "fixture-model",
+    "rules_version": "fixture-rule-v1"
+  }
+}

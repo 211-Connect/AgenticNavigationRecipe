@@ -1,0 +1,129 @@
+{
+  "_meta": {
+    "recorded": "synthetic",
+    "note": "Hand-built from Norse-API docs/openapi/v2-search.openapi.json and the behaviours seen live on dev on 2026-11-25. Replace with tests/live_smoke.py --record once a dev key is available."
+  },
+  "request": {
+    "query": "I'm a veteran. I've been out of work for months and I can't keep up with rent.",
+    "clarify": "never",
+    "limit": "1"
+  },
+  "status": 200,
+  "body": {
+    "search": {
+      "took": 12,
+      "timed_out": false,
+      "_shards": {
+        "total": 1,
+        "successful": 1,
+        "skipped": 0,
+        "failed": 0
+      },
+      "hits": {
+        "total": {
+          "value": 41,
+          "relation": "eq"
+        },
+        "max_score": 9.99,
+        "hits": [
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-001",
+            "_score": 9.99,
+            "_source": {
+              "id": "fixture-001",
+              "service_at_location_id": "sal-fixture-001",
+              "service_id": "svc-fixture-001",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Rent Help Line",
+              "description": "Rent Help Line. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-001",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Rent Help Line",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Community Action office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -122.335,
+                    47.608
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "101 Example Ave",
+                  "address_2": null,
+                  "city": "Seattle",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "98101"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-001",
+                "name": "Example Community Action",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            }
+          }
+        ]
+      }
+    },
+    "facets": [],
+    "weak_match": false,
+    "intent": {
+      "query": "I'm a veteran. I've been out of work for months and I can't keep up with rent.",
+      "needs": [
+        {
+          "value": "N-HOU-02",
+          "source": "inferred",
+          "state": "use",
+          "confidence": 0.81
+        },
+        {
+          "value": "N-WRK-01",
+          "source": "inferred",
+          "state": "ask",
+          "confidence": 0.44
+        }
+      ],
+      "urgency": {
+        "value": "U-X",
+        "source": "default",
+        "state": "drop"
+      }
+    },
+    "clarification": {
+      "rules_version": "fixture-rule-v1",
+      "questions": []
+    },
+    "model_version": "fixture-model",
+    "rules_version": "fixture-rule-v1"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "_meta": {
+    "recorded": "synthetic",
+    "note": "Hand-built from Norse-API docs/openapi/v2-search.openapi.json and the behaviours seen live on dev on 2026-11-25. Replace with tests/live_smoke.py --record once a dev key is available."
+  },
+  "request": {
+    "query": "WIC office"
+  },
+  "status": 200,
+  "body": {
+    "total": 2,
+    "truncated": false,
+    "pins": [
+      {
+        "id": "fixture-pin-1",
+        "service_at_location_id": "sal-1",
+        "name": "WIC Clinic",
+        "physical_address": null,
+        "coordinates": [
+          -122.9,
+          47.04
+        ]
+      },
+      {
+        "id": "fixture-pin-2",
+        "service_at_location_id": "sal-2",
+        "name": "WIC Nutrition Program",
+        "physical_address": null,
+        "coordinates": [
+          -123.1,
+          47.21
+        ]
+      }
+    ]
+  }
+}

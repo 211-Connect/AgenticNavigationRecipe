@@ -1,0 +1,136 @@
+"""The care plan: what the agent holds between V2 calls.
+
+V2 keeps no memory between calls and takes one urgency per call, so the agent holds the plan.
+Needs and urgency are the two SUNE dimensions V2 reads today. Stance, characteristics and
+barriers are recorded and shown, but not sent (a SUNE working draft).
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from .vocabulary import Urgency
+
+
+class CodeNote(BaseModel):
+    """One recorded SUNE code, with the turn it came from."""
+
+    code: str
+    label: str
+    value: str | None = None
+    detail: str | None = None
+    #: Immigration status and identity: recorded only when stated, never asked or inferred.
+    sensitive: bool = False
+    turn: int = 0
+
+
+class CaseNote(BaseModel):
+    """Only what no SUNE code holds. Never sent to V2."""
+
+    text: str
+    turn: int = 0
+
+
+class Place(BaseModel):
+    """A point or a region id, never a guessed radius."""
+
+    label: str | None = None
+    #: (longitude, latitude)
+    coords: tuple[float, float] | None = None
+    #: Region ids such as `zip:98101` or `county:53033`.
+    region: list[str] = Field(default_factory=list)
+
+
+class IntentEcho(BaseModel):
+    """V2's echo for one value: who set it, and whether V2 uses it or would ask."""
+
+    source: str
+    state: str
+    confidence: float | None = None
+
+
+class Resource(BaseModel):
+    """One service at one location, as a card shows it. Built from a V2 hit's `_source`."""
+
+    id: str
+    name: str
+    organization: str | None = None
+    description: str | None = None
+    phone: str | None = None
+    website: str | None = None
+    email: str | None = None
+    address: str | None = None
+    #: (longitude, latitude)
+    coords: tuple[float, float] | None = None
+    schedule: str | None = None
+    minimum_age: float | None = None
+    maximum_age: float | None = None
+    #: The source 211 of the record.
+    attribution: str | None = None
+    #: The sent need codes this service covers, from the hit's `matched_needs`.
+    matched_needs: list[str] = Field(default_factory=list)
+    distance_miles: float | None = None
+    #: Opens Google Maps directions. Built by the agent; it never goes back through it.
+    directions_url: str | None = None
+
+
+class PlanNeed(BaseModel):
+    code: str
+    label: str
+    #: Who put the need in the plan: the model, a tapped answer, or V2's own guess.
+    #: Only the first two are sent as `needs=`.
+    origin: Literal["model", "answer", "v2_inferred"] = "model"
+    urgency: Urgency = "U-X"
+    barriers: list[CodeNote] = Field(default_factory=list)
+    #: The search query written for this need's urgency group, as sent to V2.
+    query: str | None = None
+    #: The exact V2 URL the candidates came from. It holds no key.
+    v2_url: str | None = None
+    #: Latest hits whose `matched_needs` holds the code. Shown as cards.
+    candidates: list[Resource] = Field(default_factory=list)
+    #: Resources the person added from a card.
+    resources: list[Resource] = Field(default_factory=list)
+    #: V2's echo for the need and for its urgency.
+    intent: IntentEcho | None = None
+    urgency_intent: IntentEcho | None = None
+    turn: int = 0
+
+
+class V2Call(BaseModel):
+    """One V2 call, so anyone can rerun it with their own key."""
+
+    url: str
+    purpose: Literal["search", "emergency_check"]
+    status: int = 200
+    urgency: str | None = None
+    needs: list[str] = Field(default_factory=list)
+    query: str | None = None
+    total: int | None = None
+    weak_match: bool = False
+    turn: int = 0
+
+
+class CarePlan(BaseModel):
+    tenant_id: str = ""
+    locale: str = "en"
+    #: S-DIR-* and S-REL-*: shown as coming soon, not sent.
+    stance_direction: CodeNote | None = None
+    stance_relationship: CodeNote | None = None
+    #: E-* codes shared across needs: shown as coming soon; some add a query word.
+    characteristics: list[CodeNote] = Field(default_factory=list)
+    needs: list[PlanNeed] = Field(default_factory=list)
+    #: Declined options, sent as `passed_needs`. V2 stops offering them.
+    passed_needs: list[str] = Field(default_factory=list)
+    #: Resource ids the person dismissed. Hidden by the agent: V2 cannot exclude a resource.
+    dismissed: list[str] = Field(default_factory=list)
+    case_notes: list[CaseNote] = Field(default_factory=list)
+    place: Place | None = None
+    #: The person said they are in danger, or the agent heard it. Searches send `urgency=U-0`.
+    danger: bool = False
+    #: The one word E-BAR-ACCESS adds to queries, picked by the model from its detail.
+    access_word: str | None = None
+
+    def need(self, code: str) -> PlanNeed | None:
+        return next((n for n in self.needs if n.code == code), None)

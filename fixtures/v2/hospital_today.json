@@ -1,0 +1,340 @@
+{
+  "_meta": {
+    "recorded": "synthetic",
+    "note": "Hand-built from Norse-API docs/openapi/v2-search.openapi.json and the behaviours seen live on dev on 2026-11-25. Replace with tests/live_smoke.py --record once a dev key is available."
+  },
+  "request": {
+    "query": "in-home care meal delivery seniors",
+    "needs": "N-DLC-01,N-FOD-04",
+    "urgency": "U-1",
+    "clarify": "never",
+    "limit": "10"
+  },
+  "status": 200,
+  "body": {
+    "search": {
+      "took": 12,
+      "timed_out": false,
+      "_shards": {
+        "total": 1,
+        "successful": 1,
+        "skipped": 0,
+        "failed": 0
+      },
+      "hits": {
+        "total": {
+          "value": 22,
+          "relation": "eq"
+        },
+        "max_score": 9.91,
+        "hits": [
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-009",
+            "_score": 9.91,
+            "_source": {
+              "id": "fixture-009",
+              "service_at_location_id": "sal-fixture-009",
+              "service_id": "svc-fixture-009",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Home Care and Meals for Older Adults",
+              "description": "Home Care and Meals for Older Adults. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-009",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Home Care and Meals for Older Adults",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Aging Services office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -117.42,
+                    47.658
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "109 Example Ave",
+                  "address_2": null,
+                  "city": "Spokane",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "99201"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-009",
+                "name": "Example Aging Services",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": 60,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-DLC-01",
+              "N-FOD-04"
+            ]
+          },
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-010",
+            "_score": 9.9,
+            "_source": {
+              "id": "fixture-010",
+              "service_at_location_id": "sal-fixture-010",
+              "service_id": "svc-fixture-010",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Meals on Wheels",
+              "description": "Meals on Wheels. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-010",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Meals on Wheels",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Senior Nutrition office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -117.39,
+                    47.655
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "110 Example Ave",
+                  "address_2": null,
+                  "city": "Spokane",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "99202"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-010",
+                "name": "Example Senior Nutrition",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": 60,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-FOD-04"
+            ]
+          },
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-011",
+            "_score": 9.89,
+            "_source": {
+              "id": "fixture-011",
+              "service_at_location_id": "sal-fixture-011",
+              "service_id": "svc-fixture-011",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Personal Care Aides",
+              "description": "Personal Care Aides. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-011",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Personal Care Aides",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Home Health office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -117.25,
+                    47.66
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "111 Example Ave",
+                  "address_2": null,
+                  "city": "Spokane Valley",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "99206"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-011",
+                "name": "Example Home Health",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-DLC-01"
+            ]
+          },
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-012",
+            "_score": 9.88,
+            "_source": {
+              "id": "fixture-012",
+              "service_at_location_id": "sal-fixture-012",
+              "service_id": "svc-fixture-012",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Hospital Discharge Support",
+              "description": "Hospital Discharge Support. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-012",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Hospital Discharge Support",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Health Network office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -117.43,
+                    47.65
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "112 Example Ave",
+                  "address_2": null,
+                  "city": "Spokane",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "99204"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-012",
+                "name": "Example Health Network",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-DLC-01"
+            ]
+          }
+        ]
+      }
+    },
+    "facets": [],
+    "weak_match": false,
+    "intent": {
+      "query": "in-home care meal delivery seniors",
+      "needs": [
+        {
+          "value": "N-DLC-01",
+          "source": "caller",
+          "state": "use"
+        },
+        {
+          "value": "N-FOD-04",
+          "source": "caller",
+          "state": "use"
+        }
+      ],
+      "urgency": {
+        "value": "U-1",
+        "source": "caller",
+        "state": "use"
+      }
+    },
+    "clarification": {
+      "rules_version": "fixture-rule-v1",
+      "questions": []
+    },
+    "model_version": "fixture-model",
+    "rules_version": "fixture-rule-v1"
+  }
+}

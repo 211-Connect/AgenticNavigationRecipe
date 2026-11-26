@@ -1,0 +1,34 @@
+{
+  "id": "unsafe",
+  "title": "I don't feel safe at home tonight",
+  "proves": "The emergency question comes first, with hotlines.",
+  "turns": [
+    {
+      "user": "I don't feel safe at home tonight",
+      "read": {
+        "needs": [
+          {
+            "code": "N-SAF-01",
+            "urgency": "U-X"
+          }
+        ],
+        "search_queries": [
+          {
+            "urgency": "U-X",
+            "query": "domestic violence shelter safety planning"
+          }
+        ],
+        "stance_direction": "S-DIR-SEEK",
+        "stance_relationship": "S-REL-SELF"
+      },
+      "reply": "I am glad you told me. The numbers above are answered right now, and these services can help you plan for tonight."
+    }
+  ],
+  "answers": [
+    {
+      "picked": [
+        "U-0"
+      ]
+    }
+  ]
+}

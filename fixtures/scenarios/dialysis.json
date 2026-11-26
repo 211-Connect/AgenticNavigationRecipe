@@ -1,0 +1,43 @@
+{
+  "id": "dialysis",
+  "title": "The dialysis patient with a shutoff notice",
+  "proves": "Same-day urgency; the emergency check runs and is relayed when it fires.",
+  "turns": [
+    {
+      "user": "I'm on dialysis and the power company says they will shut us off today.",
+      "read": {
+        "needs": [
+          {
+            "code": "N-HOU-05",
+            "urgency": "U-1"
+          }
+        ],
+        "search_queries": [
+          {
+            "urgency": "U-1",
+            "query": "utility shutoff assistance medical"
+          }
+        ],
+        "stance_direction": "S-DIR-SEEK",
+        "stance_relationship": "S-REL-SELF",
+        "characteristics": [
+          {
+            "code": "E-DIS",
+            "value": "Chronic illness"
+          }
+        ],
+        "case_notes": [
+          "Power is medically needed at home"
+        ]
+      },
+      "reply": "Losing power today is serious when you depend on it for your health. These services can help stop a shutoff or pay the bill; some protect medical customers."
+    }
+  ],
+  "answers": [
+    {
+      "picked": [
+        "U-1"
+      ]
+    }
+  ]
+}

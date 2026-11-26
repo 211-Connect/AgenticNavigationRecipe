@@ -1,0 +1,26 @@
+{
+  "id": "vague",
+  "title": "Not sure what to ask for",
+  "proves": "When the model is not confident, only a query goes and V2 asks.",
+  "turns": [
+    {
+      "user": "Things have been really hard lately and I need some help",
+      "read": {
+        "search_queries": [
+          {
+            "urgency": "U-X",
+            "query": "general help"
+          }
+        ]
+      },
+      "reply": "I hear you. Here is where to start with what you picked."
+    }
+  ],
+  "answers": [
+    {
+      "picked": [
+        "N-FOD-01"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,331 @@
+{
+  "_meta": {
+    "recorded": "synthetic",
+    "note": "Hand-built from Norse-API docs/openapi/v2-search.openapi.json and the behaviours seen live on dev on 2026-11-25. Replace with tests/live_smoke.py --record once a dev key is available."
+  },
+  "request": {
+    "query": "WIC office",
+    "needs": "N-FOD-02",
+    "clarify": "never",
+    "limit": "10"
+  },
+  "status": 200,
+  "body": {
+    "search": {
+      "took": 12,
+      "timed_out": false,
+      "_shards": {
+        "total": 1,
+        "successful": 1,
+        "skipped": 0,
+        "failed": 0
+      },
+      "hits": {
+        "total": {
+          "value": 6,
+          "relation": "eq"
+        },
+        "max_score": 9.8,
+        "hits": [
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-020",
+            "_score": 9.8,
+            "_source": {
+              "id": "fixture-020",
+              "service_at_location_id": "sal-fixture-020",
+              "service_id": "svc-fixture-020",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "WIC Clinic",
+              "description": "WIC Clinic. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-020",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "WIC Clinic",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Health District office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -122.9,
+                    47.04
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "120 Example Ave",
+                  "address_2": null,
+                  "city": "Olympia",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "98501"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-020",
+                "name": "Example Health District",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-FOD-02"
+            ]
+          },
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-021",
+            "_score": 9.79,
+            "_source": {
+              "id": "fixture-021",
+              "service_at_location_id": "sal-fixture-021",
+              "service_id": "svc-fixture-021",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Women, Infants and Children Nutrition Program",
+              "description": "Women, Infants and Children Nutrition Program. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-021",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Women, Infants and Children Nutrition Program",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Tribal Health office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -123.1,
+                    47.21
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "121 Example Ave",
+                  "address_2": null,
+                  "city": "Shelton",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "98584"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-021",
+                "name": "Example Tribal Health",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-FOD-02"
+            ]
+          },
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-022",
+            "_score": 9.78,
+            "_source": {
+              "id": "fixture-022",
+              "service_at_location_id": "sal-fixture-022",
+              "service_id": "svc-fixture-022",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Basic Food (SNAP) Application Help",
+              "description": "Basic Food (SNAP) Application Help. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-022",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Basic Food (SNAP) Application Help",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Community Services Office office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -122.89,
+                    47.03
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "122 Example Ave",
+                  "address_2": null,
+                  "city": "Olympia",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "98501"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-022",
+                "name": "Example Community Services Office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-FOD-02"
+            ]
+          },
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-023",
+            "_score": 9.77,
+            "_source": {
+              "id": "fixture-023",
+              "service_at_location_id": "sal-fixture-023",
+              "service_id": "svc-fixture-023",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "County Public Health Front Desk",
+              "description": "County Public Health Front Desk. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-023",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "County Public Health Front Desk",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Health District office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -122.87,
+                    47.05
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "123 Example Ave",
+                  "address_2": null,
+                  "city": "Olympia",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "98506"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-023",
+                "name": "Example Health District",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": []
+          }
+        ]
+      }
+    },
+    "facets": [],
+    "weak_match": false,
+    "intent": {
+      "query": "WIC office",
+      "needs": [
+        {
+          "value": "N-FOD-02",
+          "source": "caller",
+          "state": "use"
+        }
+      ],
+      "urgency": {
+        "value": "U-X",
+        "source": "default",
+        "state": "drop"
+      }
+    },
+    "clarification": {
+      "rules_version": "fixture-rule-v1",
+      "questions": []
+    },
+    "model_version": "fixture-model",
+    "rules_version": "fixture-rule-v1"
+  }
+}

@@ -1,0 +1,166 @@
+{
+  "_meta": {
+    "recorded": "synthetic",
+    "note": "Hand-built from Norse-API docs/openapi/v2-search.openapi.json and the behaviours seen live on dev on 2026-11-25. Replace with tests/live_smoke.py --record once a dev key is available."
+  },
+  "request": {
+    "query": "domestic violence shelter safety planning",
+    "needs": "N-SAF-01",
+    "clarify": "never",
+    "limit": "10"
+  },
+  "status": 200,
+  "body": {
+    "search": {
+      "took": 12,
+      "timed_out": false,
+      "_shards": {
+        "total": 1,
+        "successful": 1,
+        "skipped": 0,
+        "failed": 0
+      },
+      "hits": {
+        "total": {
+          "value": 9,
+          "relation": "eq"
+        },
+        "max_score": 9.75,
+        "hits": [
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-025",
+            "_score": 9.75,
+            "_source": {
+              "id": "fixture-025",
+              "service_at_location_id": "sal-fixture-025",
+              "service_id": "svc-fixture-025",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Domestic Violence Helpline",
+              "description": "Domestic Violence Helpline. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-025",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Open 24 hours",
+              "service": {
+                "name": "Domestic Violence Helpline",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Safe Shelter office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -122.3,
+                    47.61
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "125 Example Ave",
+                  "address_2": null,
+                  "city": "Seattle",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "98122"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-025",
+                "name": "Example Safe Shelter",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            },
+            "matched_needs": [
+              "N-SAF-01"
+            ]
+          }
+        ]
+      }
+    },
+    "facets": [],
+    "weak_match": false,
+    "intent": {
+      "query": "domestic violence shelter safety planning",
+      "needs": [
+        {
+          "value": "N-SAF-01",
+          "source": "caller",
+          "state": "use"
+        }
+      ],
+      "urgency": {
+        "value": "U-X",
+        "source": "default",
+        "state": "drop"
+      }
+    },
+    "clarification": {
+      "rules_version": "fixture-rule-v1",
+      "questions": [
+        {
+          "id": "emergency",
+          "type": "emergency",
+          "placement": "popup",
+          "stem": "Are you or someone else in danger right now?",
+          "options": [
+            {
+              "label": "Yes, I am in danger",
+              "parameter": "urgency",
+              "value": "U-0",
+              "results_count": null
+            },
+            {
+              "label": "No, I am safe, I need help today",
+              "parameter": "urgency",
+              "value": "U-1",
+              "results_count": null
+            },
+            {
+              "label": "No, I am safe, I need help this week",
+              "parameter": "urgency",
+              "value": "U-2",
+              "results_count": null
+            }
+          ],
+          "multi_select": false,
+          "allow_other": false,
+          "none_of_these": false,
+          "hotlines": [
+            {
+              "label": "Suicide and Crisis Lifeline",
+              "number": "988"
+            },
+            {
+              "label": "Emergency",
+              "number": "911"
+            }
+          ]
+        }
+      ]
+    },
+    "model_version": "fixture-model",
+    "rules_version": "fixture-rule-v1"
+  }
+}

@@ -1,0 +1,156 @@
+{
+  "_meta": {
+    "recorded": "synthetic",
+    "note": "Hand-built from Norse-API docs/openapi/v2-search.openapi.json and the behaviours seen live on dev on 2026-11-25. Replace with tests/live_smoke.py --record once a dev key is available."
+  },
+  "request": {
+    "query": "I'm on dialysis and the power company says they will shut us off today.",
+    "clarify": "never",
+    "limit": "1"
+  },
+  "status": 200,
+  "body": {
+    "search": {
+      "took": 12,
+      "timed_out": false,
+      "_shards": {
+        "total": 1,
+        "successful": 1,
+        "skipped": 0,
+        "failed": 0
+      },
+      "hits": {
+        "total": {
+          "value": 14,
+          "relation": "eq"
+        },
+        "max_score": 9.85,
+        "hits": [
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-015",
+            "_score": 9.85,
+            "_source": {
+              "id": "fixture-015",
+              "service_at_location_id": "sal-fixture-015",
+              "service_id": "svc-fixture-015",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "Utility Help Line",
+              "description": "Utility Help Line. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-015",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "Utility Help Line",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Community Action office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -120.5,
+                    46.6
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "115 Example Ave",
+                  "address_2": null,
+                  "city": "Yakima",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "98901"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-015",
+                "name": "Example Community Action",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            }
+          }
+        ]
+      }
+    },
+    "facets": [],
+    "weak_match": false,
+    "intent": {
+      "query": "I'm on dialysis and the power company says they will shut us off today.",
+      "needs": [],
+      "urgency": {
+        "value": "U-X",
+        "source": "default",
+        "state": "drop"
+      }
+    },
+    "clarification": {
+      "rules_version": "fixture-rule-v1",
+      "questions": [
+        {
+          "id": "emergency",
+          "type": "emergency",
+          "placement": "before_results",
+          "stem": "Are you or someone else in danger right now?",
+          "options": [
+            {
+              "label": "Yes, I am in danger",
+              "parameter": "urgency",
+              "value": "U-0",
+              "results_count": null
+            },
+            {
+              "label": "No, I am safe, I need help today",
+              "parameter": "urgency",
+              "value": "U-1",
+              "results_count": null
+            },
+            {
+              "label": "No, I am safe, I need help this week",
+              "parameter": "urgency",
+              "value": "U-2",
+              "results_count": null
+            }
+          ],
+          "multi_select": false,
+          "allow_other": false,
+          "none_of_these": false,
+          "hotlines": [
+            {
+              "label": "Suicide and Crisis Lifeline",
+              "number": "988"
+            },
+            {
+              "label": "Emergency",
+              "number": "911"
+            }
+          ]
+        }
+      ]
+    },
+    "model_version": "fixture-model",
+    "rules_version": "fixture-rule-v1"
+  }
+}

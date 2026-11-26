@@ -1,0 +1,119 @@
+{
+  "_meta": {
+    "recorded": "synthetic",
+    "note": "Hand-built from Norse-API docs/openapi/v2-search.openapi.json and the behaviours seen live on dev on 2026-11-25. Replace with tests/live_smoke.py --record once a dev key is available."
+  },
+  "request": {
+    "query": "asdf qwer zxcv",
+    "limit": "10"
+  },
+  "status": 200,
+  "body": {
+    "search": {
+      "took": 12,
+      "timed_out": false,
+      "_shards": {
+        "total": 1,
+        "successful": 1,
+        "skipped": 0,
+        "failed": 0
+      },
+      "hits": {
+        "total": {
+          "value": 0,
+          "relation": "eq"
+        },
+        "max_score": null,
+        "hits": []
+      }
+    },
+    "facets": [],
+    "weak_match": true,
+    "intent": {
+      "query": "asdf qwer zxcv",
+      "needs": [],
+      "urgency": {
+        "value": "U-X",
+        "source": "default",
+        "state": "drop"
+      }
+    },
+    "clarification": {
+      "rules_version": "fixture-rule-v1",
+      "questions": [
+        {
+          "id": "emergency",
+          "type": "emergency",
+          "placement": "before_results",
+          "stem": "Are you or someone else in danger right now?",
+          "options": [
+            {
+              "label": "Yes, I am in danger",
+              "parameter": "urgency",
+              "value": "U-0",
+              "results_count": null
+            },
+            {
+              "label": "No, I am safe, I need help today",
+              "parameter": "urgency",
+              "value": "U-1",
+              "results_count": null
+            },
+            {
+              "label": "No, I am safe, I need help this week",
+              "parameter": "urgency",
+              "value": "U-2",
+              "results_count": null
+            }
+          ],
+          "multi_select": false,
+          "allow_other": false,
+          "none_of_these": false,
+          "hotlines": [
+            {
+              "label": "Suicide and Crisis Lifeline",
+              "number": "988"
+            },
+            {
+              "label": "Emergency",
+              "number": "911"
+            }
+          ]
+        },
+        {
+          "id": "no_match",
+          "type": "need",
+          "placement": "before_results",
+          "stem": "What do you need help with?",
+          "options": [
+            {
+              "label": "Money for Food",
+              "description": "You or your family don't have enough food because you can't pay for it.",
+              "parameter": "needs",
+              "value": "N-FOD-01",
+              "results_count": 48
+            },
+            {
+              "label": "Keeping My Home",
+              "description": "You have a home, but you may lose it.",
+              "parameter": "needs",
+              "value": "N-HOU-02",
+              "results_count": 31
+            },
+            {
+              "label": "Mental Health Support",
+              "parameter": "needs",
+              "value": "N-MHS-01",
+              "results_count": 27
+            }
+          ],
+          "multi_select": true,
+          "allow_other": true,
+          "none_of_these": true
+        }
+      ]
+    },
+    "model_version": "fixture-model",
+    "rules_version": "fixture-rule-v1"
+  }
+}
