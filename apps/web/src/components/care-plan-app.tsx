@@ -1,7 +1,7 @@
 'use client';
 
-import { CopilotChat, CopilotKitProvider, useInterrupt, useRenderTool } from '@copilotkit/react-core/v2';
-import { ClipboardList } from 'lucide-react';
+import { CopilotChat, CopilotKitProvider, useAgent, useInterrupt, useRenderTool } from '@copilotkit/react-core/v2';
+import { ClipboardList, SquarePen } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
 
@@ -176,10 +176,48 @@ function PlanSheet() {
   );
 }
 
+/**
+ * Start over. One tap, no question asked: a new chat is cheap to get back to with the
+ * example buttons, and a confirm step would slow down the case this is for. It does nothing
+ * until there is a conversation to clear.
+ */
+function NewChatButton({ onNewChat }: { onNewChat: () => void }) {
+  const { agent } = useAgent({ agentId: AGENT_ID });
+  const { hasMessages } = useCarePlan();
+  return (
+    <Button
+      variant="outline"
+      disabled={!hasMessages}
+      aria-label="New chat"
+      title="Start a new chat. The care plan is cleared."
+      data-testid="new-chat"
+      className="shrink-0"
+      onClick={() => {
+        // Stop a reply that is still coming, so it cannot land in the new chat.
+        if (agent.isRunning) agent.abortRun();
+        onNewChat();
+      }}
+    >
+      <SquarePen className="size-4 shrink-0" aria-hidden="true" />
+      <span className="hidden md:inline">New chat</span>
+    </Button>
+  );
+}
+
 export function CarePlanApp() {
   const wide = useIsWide();
+  // A new chat is a new conversation thread on the agent server too, not only an empty
+  // screen: the old care plan must not come back. Giving the provider a new key drops the
+  // agent with its thread, its messages and its shared state, and builds a fresh one.
+  const [chat, setChat] = useState(0);
   return (
-    <CopilotKitProvider runtimeUrl="/api/copilotkit" agentId={AGENT_ID} showDevConsole={false} enableInspector={false}>
+    <CopilotKitProvider
+      key={chat}
+      runtimeUrl="/api/copilotkit"
+      agentId={AGENT_ID}
+      showDevConsole={false}
+      enableInspector={false}
+    >
       <CarePlanProvider>
         <AgentUi />
         <div className="mx-auto flex h-dvh max-w-7xl flex-col pt-[env(safe-area-inset-top)]">
@@ -190,7 +228,10 @@ export function CarePlanApp() {
                 Describe a situation in plain words. The agent fills the needs, searches V2 and builds a care plan.
               </p>
             </div>
-            {wide ? <ModeToggle /> : <PlanSheet />}
+            <div className="flex shrink-0 items-center gap-2">
+              <NewChatButton onNewChat={() => setChat((n) => n + 1)} />
+              {wide ? <ModeToggle /> : <PlanSheet />}
+            </div>
           </header>
           <div className="flex min-h-0 flex-1">
             <main className="flex min-h-0 min-w-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)]" aria-label="Chat">

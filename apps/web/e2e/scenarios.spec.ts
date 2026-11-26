@@ -141,3 +141,38 @@ test('a typed message works the same as a starter', async ({ page }) => {
   await expect(page.getByTestId('resource-group')).toHaveCount(1);
   await expect(page.getByTestId('resource-card').first()).toContainText('WIC Clinic');
 });
+
+test('new chat starts over: an empty screen and a fresh care plan on the server', async ({ page }) => {
+  await page.goto('/');
+  const newChat = page.getByTestId('new-chat');
+  await expect(newChat).toBeDisabled(); // nothing to clear yet
+  await page.getByRole('button', { name: 'The veteran' }).click();
+  const plan = page.getByTestId('care-plan');
+  await expect(plan.getByTestId('plan-need')).toHaveCount(2);
+  await page.getByTestId('add-to-plan').first().click();
+  await expect(plan.getByTestId('plan-resource')).toHaveCount(1);
+
+  await newChat.click();
+  await expect(page.getByTestId('starters')).toBeVisible();
+  await expect(page.getByTestId('resource-group')).toHaveCount(0);
+  await expect(plan.getByTestId('plan-need')).toHaveCount(0);
+  await expect(plan.getByTestId('v2-calls')).toHaveCount(0);
+
+  // The next conversation does not inherit the old one's needs.
+  await page.getByRole('button', { name: 'WIC office' }).click();
+  await expect(page.getByTestId('resource-group')).toHaveCount(1);
+  await expect(plan.getByTestId('plan-need')).toHaveCount(1);
+  await expect(plan.locator('[data-need="N-FOD-02"]')).toBeVisible();
+  await expect(plan.getByTestId('plan-resource')).toHaveCount(0);
+});
+
+test('new chat while a question is open closes it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Not sure' }).click();
+  await expect(page.getByTestId('question')).toBeVisible();
+  await page.getByTestId('new-chat').click();
+  await expect(page.getByTestId('question')).toHaveCount(0);
+  await expect(page.getByTestId('starters')).toBeVisible();
+  await page.getByRole('button', { name: 'WIC office' }).click();
+  await expect(page.getByTestId('resource-group')).toHaveCount(1);
+});

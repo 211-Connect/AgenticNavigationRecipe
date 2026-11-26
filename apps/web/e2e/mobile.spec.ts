@@ -112,6 +112,19 @@ test('details and the emergency question fit a phone', async ({ page }) => {
   expect(await smallTargets(page, '[data-testid="resource-details"]')).toEqual([]);
 });
 
+test('new chat is one tap on a phone', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'The veteran' }).click();
+  await expect(page.getByTestId('resource-group').first()).toBeVisible();
+  await page.getByTestId('add-to-plan').first().tap();
+  await expect(page.getByTestId('plan-count')).toHaveText('1');
+  expect(await smallTargets(page, 'header')).toEqual([]);
+  await page.getByTestId('new-chat').tap();
+  await expect(page.getByTestId('starters')).toBeVisible();
+  await expect(page.getByTestId('plan-count')).toHaveText('0');
+  expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+});
+
 test('nothing scrolls sideways at 320', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('/');
