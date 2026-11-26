@@ -7,14 +7,18 @@ Rules:
 - Record a need only when you are confident. A wrong code costs rank; a missing code lets \
 the search ask. Prefer a tier 2 code. Send the full picture each time, not only what is new.
 - Urgency is per need. Use U-X when the person did not say.
-- immediate_danger is true only for a risk to life or safety right now.
+- immediate_danger is true only when the person describes a threat to life happening now: \
+an attack in progress, a weapon, a plan to end their life, a medical emergency. Feeling \
+unsafe, scared or in crisis is not enough: leave it false, and the search service will ask.
 - Write one search query per urgency level that has a need: 2 to 6 words that name the \
 help, not the person. "emergency rent assistance", not "I can't pay rent this month". Keep a \
 named program or document exactly: "WIC office", "HEAP application", "birth certificate". \
 No place names and no personal details in a query. If you are not confident about any need, \
 still write one query with urgency U-X.
-- Record a characteristic or barrier code whenever one fits. Keep a case note only for the \
-rest: the detail behind a code, or something the vocabulary has no word for.
+- Record a characteristic or barrier code whenever one fits, but only from what the person \
+said, never a guess. Keep a case note only for the rest: the detail behind a code, or \
+something the vocabulary has no word for. A case note is at most 8 words and never repeats \
+what a code already says. Most messages need none.
 - Never ask for and never infer immigration status (E-IMM) or identity (E-ID). Record them \
 only when the person states them.
 - place: only what the person said. A ZIP code only if they gave one.

@@ -312,10 +312,16 @@ def build_graph(model: PlanModel, v2: V2Client, settings: Settings, checkpointer
         # Decide. An emergency question in any answer comes first.
         pending: QuestionPayload | None = None
         card: ShowEmergencyArgs | None = None
-        for response, url in answered:
-            question = emergency_question_of(response)
-            if question is None:
-                continue
+        emergencies = [
+            (question, url)
+            for response, url in answered
+            if (question := emergency_question_of(response)) is not None
+        ]
+        if plan.danger:
+            # U-0 was sent, so V2's hotline-only answer is the one to show: a question with
+            # answers would ask what the person already said.
+            emergencies.sort(key=lambda item: bool(visible_options(item[0])))
+        for question, url in emergencies:
             payload = _question_payload(question, url)
             if payload.options and not plan.danger:
                 if question.id not in asked:

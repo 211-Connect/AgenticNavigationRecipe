@@ -86,6 +86,7 @@ def build_query(
     base = " ".join((written or "").split()[:MAX_QUERY_WORDS])
     if not base or leaks_case_note(base, case_notes):
         base = fallback
-    have = set(_tokens(base))
-    added = [w for w in extra_words if w.lower() not in have]
+    # "veteran" already says "veterans": compare without a plural s.
+    have = {t.rstrip("s") for t in _tokens(base)}
+    added = [w for w in extra_words if w.lower().rstrip("s") not in have]
     return " ".join([base, *added]).strip()

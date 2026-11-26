@@ -83,6 +83,7 @@ async def run(args: argparse.Namespace) -> None:
     scenario = scenarios[args.scenario] if args.scenario else None
     turns = iter(scenario["turns"]) if scenario else None
     answers = iter(scenario["answers"]) if scenario else iter(())
+    pending: dict[str, Any] | None = None
     while True:
         if turns is not None:
             turn = next(turns, None)
@@ -102,12 +103,16 @@ async def run(args: argparse.Namespace) -> None:
                 print(f"     call {hotline['number']} ({hotline['label']})")
             for i, option in enumerate(question["options"], 1):
                 print(f"     {i}. {option['label']}")
-            scripted = next(answers, None)
-            if scripted is not None:
-                answer = scripted
+            values = {option["value"] for option in question["options"]}
+            if turns is not None:
+                # A scripted answer is for one question. Live V2 may ask others first: those
+                # are skipped, and the answer waits for the question that offers it.
+                pending = pending or next(answers, None)
+                if pending and set(pending.get("picked", [])) & values:
+                    answer, pending = pending, None
+                else:
+                    answer = {"skipped": True}
                 print(f"  you tap> {answer}")
-            elif turns is not None:
-                answer = {"skipped": True}
             else:
                 raw = input("  number, text, or empty to skip> ").strip()
                 if raw.isdigit() and 0 < int(raw) <= len(question["options"]):

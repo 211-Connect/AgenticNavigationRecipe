@@ -92,3 +92,9 @@ def test_a_query_that_repeats_a_case_note_is_replaced():
         "Lack of Safe Shelter"
     )
     assert build_query("", "Housing Instability", ["free"], []) == "Housing Instability free"
+
+
+def test_a_table_word_the_query_already_has_is_not_added_twice():
+    assert build_query("veteran rent assistance", "x", ["veterans", "free"], []) == (
+        "veteran rent assistance free"
+    )

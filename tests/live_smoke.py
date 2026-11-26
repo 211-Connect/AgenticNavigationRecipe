@@ -93,6 +93,16 @@ async def main() -> int:
             print(f"SKIP {name}: {error}")
             continue
         expected = fixture["status"]
+        if expected != 200:
+            # The client refuses to build a bad request (it drops N-X), so send this one raw.
+            raw = dict(fixture["request"], tenant_id=settings.v2_tenant_id, locale=settings.v2_locale)
+            reply = await client._http.get(
+                f"{settings.v2_base_url}/v2/search", params=raw, headers=client._headers
+            )
+            ok = reply.status_code == expected
+            failed += not ok
+            print(f"{'ok  ' if ok else 'FAIL'} {name}: status {reply.status_code} (expected {expected})")
+            continue
         try:
             result = await client.search(params)
         except V2Error as error:

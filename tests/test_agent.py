@@ -120,6 +120,23 @@ async def test_yes_i_am_in_danger_sends_u_0_and_shows_the_hotline_card():
     assert s.model.reads == 1  # the tap cost no model call
 
 
+async def test_when_the_model_hears_danger_it_sends_u_0_and_shows_hotlines_without_asking():
+    class HearsDanger(CountingModel):
+        async def read(self, transcript, plan, config):
+            update = await super().read(transcript, plan, config)
+            return update.model_copy(update={"immediate_danger": True})
+
+    s = Session(model=HearsDanger())
+    await s.say(user_text("unsafe"))
+    assert params(s.calls("search")[0]["url"])["urgency"] == "U-0"
+    # The check still asks its question, but U-0 already answers it: V2's hotline-only
+    # card is shown, with V2's own words for it, and nothing blocks the results.
+    assert await s.question() is None
+    (card,) = s.tool_calls("show_emergency")
+    assert card["args"]["stem"] == "If you are in danger, call now."
+    assert [h["number"] for h in card["args"]["hotlines"]] == ["988", "911"]
+
+
 async def test_the_emergency_check_sends_the_persons_own_words_once_per_message():
     s = Session()
     text = user_text("dialysis")
