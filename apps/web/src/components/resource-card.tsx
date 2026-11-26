@@ -47,7 +47,7 @@ function ContactActions({ resource }: { resource: ResourceOptionData }) {
     <>
       {resource.phone && (
         <a href={telHref(resource.phone)} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-          <Phone className="size-3.5" aria-hidden="true" />
+          <Phone className="size-3.5 shrink-0" aria-hidden="true" />
           Call
         </a>
       )}
@@ -58,7 +58,7 @@ function ContactActions({ resource }: { resource: ResourceOptionData }) {
           rel="noreferrer"
           className={buttonVariants({ variant: 'outline', size: 'sm' })}
         >
-          <MapPin className="size-3.5" aria-hidden="true" />
+          <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
           Directions
         </a>
       )}
@@ -78,7 +78,7 @@ export function ResourceCard({ resource, added = false, busy, onAdd, onDismiss }
       data-busy={busy ? 'true' : 'false'}
       data-added={added ? 'true' : 'false'}
     >
-      {added ? <Check className="size-3.5" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
+      {added ? <Check className="size-3.5 shrink-0" aria-hidden="true" /> : <Plus className="size-3.5 shrink-0" aria-hidden="true" />}
       {added ? 'Added' : 'Add to plan'}
     </Button>
   );
@@ -97,7 +97,7 @@ export function ResourceCard({ resource, added = false, busy, onAdd, onDismiss }
               disabled={busy}
               onClick={onDismiss}
               data-testid="dismiss"
-              className="rounded-md p-1 text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-50"
+              className="-mt-2 -mr-2 flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-50 md:mt-0 md:mr-0 md:size-7"
             >
               <X className="size-4" aria-hidden="true" />
             </button>
@@ -142,12 +142,15 @@ export function ResourceCard({ resource, added = false, busy, onAdd, onDismiss }
             </div>
           )}
         </dl>
-        <div className="flex flex-wrap gap-2 pt-1">
+        {/* Phone: the one main action spans the card, the others share a row below it. */}
+        <div className="flex flex-col gap-2 pt-1 md:flex-row md:flex-wrap">
           {addButton}
-          <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-            Details
-          </Button>
-          <ContactActions resource={resource} />
+          <div className="grid auto-cols-fr grid-flow-col gap-2 md:flex md:flex-wrap">
+            <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+              Details
+            </Button>
+            <ContactActions resource={resource} />
+          </div>
         </div>
       </CardContent>
 
@@ -163,17 +166,21 @@ export function ResourceCard({ resource, added = false, busy, onAdd, onDismiss }
             {resource.website && (
               <>
                 <dt className="text-muted-foreground">Website</dt>
-                <dd className="truncate">
-                  <a href={resource.website} target="_blank" rel="noreferrer" className="text-brand underline">
-                    {resource.website}
-                  </a>
-                </dd>
+                {/* Plain text here: the Website button below is the tap target. */}
+                <dd className="truncate">{resource.website}</dd>
               </>
             )}
             {resource.email && (
               <>
                 <dt className="text-muted-foreground">Email</dt>
-                <dd><a href={`mailto:${resource.email}`} className="text-brand underline">{resource.email}</a></dd>
+                <dd>
+                  <a
+                    href={`mailto:${resource.email}`}
+                    className="-my-3 inline-flex min-h-11 items-center text-brand underline md:my-0 md:min-h-0"
+                  >
+                    {resource.email}
+                  </a>
+                </dd>
               </>
             )}
             {resource.address && (<><dt className="text-muted-foreground">Address</dt><dd>{resource.address}</dd></>)}
@@ -181,7 +188,7 @@ export function ResourceCard({ resource, added = false, busy, onAdd, onDismiss }
             {resource.ages && (<><dt className="text-muted-foreground">Ages</dt><dd>{resource.ages}</dd></>)}
             {resource.source && (<><dt className="text-muted-foreground">Source</dt><dd>{resource.source}</dd></>)}
           </dl>
-          <div className="flex flex-wrap gap-2 pt-2">
+          <div className="grid grid-cols-2 gap-2 pt-2 md:flex md:flex-wrap">
             {addButton}
             <ContactActions resource={resource} />
             {resource.website && (
@@ -191,7 +198,7 @@ export function ResourceCard({ resource, added = false, busy, onAdd, onDismiss }
                 rel="noreferrer"
                 className={buttonVariants({ variant: 'outline', size: 'sm' })}
               >
-                <ExternalLink className="size-3.5" aria-hidden="true" />
+                <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
                 Website
               </a>
             )}

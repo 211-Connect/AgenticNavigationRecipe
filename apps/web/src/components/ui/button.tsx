@@ -13,7 +13,12 @@ const buttonVariants = cva(
         ghost: 'hover:bg-muted',
         link: 'underline underline-offset-2',
       },
-      size: { default: 'h-9 px-3', sm: 'h-8 px-2.5 text-xs', lg: 'min-h-11 px-4' },
+      // Phone first: every size is a 44px tap target. From md up they tighten for a pointer.
+      size: {
+        default: 'min-h-11 px-4 md:min-h-9 md:px-3',
+        sm: 'min-h-11 px-3 md:min-h-8 md:px-2.5 md:text-xs',
+        lg: 'min-h-11 px-4',
+      },
     },
     defaultVariants: { variant: 'default', size: 'default' },
   },

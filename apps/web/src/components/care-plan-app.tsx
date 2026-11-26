@@ -1,6 +1,8 @@
 'use client';
 
 import { CopilotChat, CopilotKitProvider, useInterrupt, useRenderTool } from '@copilotkit/react-core/v2';
+import { ClipboardList } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { z } from 'zod';
 
 import type { QuestionPayload, ShowEmergencyArgs, ShowResourcesArgs } from '@care-plan/ui-types';
@@ -10,6 +12,8 @@ import { EmergencyCard } from '@/components/emergency-box';
 import { QuestionCard } from '@/components/question-card';
 import { ResourceResults } from '@/components/resource-results';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { splitNeeds } from '@/lib/plan';
 import { STARTERS } from '@/lib/starters';
 import { AGENT_ID, CarePlanProvider, useCarePlan } from '@/lib/use-care-plan';
 import { cn } from '@/lib/utils';
@@ -56,20 +60,23 @@ function Starters() {
   const { send, ready, running, hasMessages } = useCarePlan();
   if (hasMessages) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2" data-testid="starters">
-      <span className="text-xs text-muted-foreground">Try:</span>
-      {STARTERS.map((starter) => (
-        <Button
-          key={starter.label}
-          variant="outline"
-          size="sm"
-          disabled={running || !ready}
-          title={starter.text}
-          onClick={() => void send(starter.text)}
-        >
-          {starter.label}
-        </Button>
-      ))}
+    <div className="border-b border-border px-4 py-2" data-testid="starters">
+      <p className="mb-1.5 text-xs text-muted-foreground">Try one:</p>
+      {/* Two columns on a phone, so each example is a full-size target; one row from md up. */}
+      <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap">
+        {STARTERS.map((starter) => (
+          <Button
+            key={starter.label}
+            variant="outline"
+            size="sm"
+            disabled={running || !ready}
+            title={starter.text}
+            onClick={() => void send(starter.text)}
+          >
+            {starter.label}
+          </Button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -81,7 +88,7 @@ function ModeToggle() {
     { id: 'relay', label: 'Relay', hint: 'The model sends only a query and relays the questions V2 asks.' },
   ] as const;
   return (
-    <div role="group" aria-label="Mode" className="flex rounded-lg border border-border p-0.5 text-xs">
+    <div role="group" aria-label="Mode" className="flex rounded-lg border border-border p-0.5 text-sm md:text-xs">
       {modes.map((item) => (
         <button
           key={item.id}
@@ -91,7 +98,7 @@ function ModeToggle() {
           disabled={running}
           onClick={() => setMode(item.id)}
           className={cn(
-            'rounded-md px-2.5 py-1 font-medium focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none',
+            'min-h-11 flex-1 rounded-md px-3 font-medium focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none md:min-h-0 md:flex-none md:px-2.5 md:py-1',
             mode === item.id ? 'bg-brand text-brand-foreground' : 'text-muted-foreground hover:bg-muted',
           )}
         >
@@ -102,31 +109,101 @@ function ModeToggle() {
   );
 }
 
+/** True from Tailwind's md breakpoint up. Starts false: the phone layout is the default. */
+function useIsWide() {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 48rem)');
+    const update = () => setWide(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return wide;
+}
+
+/**
+ * On a phone the chat has the whole screen, and the care plan is one tap away in a sheet
+ * that rises from the bottom. The button keeps a running count, so adding a service shows
+ * up without opening it.
+ */
+function PlanSheet() {
+  const { plan } = useCarePlan();
+  const [open, setOpen] = useState(false);
+  const { own } = splitNeeds(plan);
+  const added = own.reduce((count, need) => count + (need.resources ?? []).length, 0);
+  const summary = `${own.length} ${own.length === 1 ? 'need' : 'needs'}, ${added} ${added === 1 ? 'service' : 'services'} added`;
+  return (
+    <>
+      <Button
+        variant="outline"
+        onClick={() => setOpen(true)}
+        aria-label={`Care plan: ${summary}`}
+        data-testid="open-care-plan"
+        className="shrink-0"
+      >
+        <ClipboardList className="size-4" aria-hidden="true" />
+        Plan
+        <span
+          aria-hidden="true"
+          data-testid="plan-count"
+          className={cn(
+            'flex min-w-6 items-center justify-center rounded-full px-1.5 text-xs font-semibold',
+            added > 0 ? 'bg-brand text-brand-foreground' : 'bg-muted text-muted-foreground',
+          )}
+        >
+          {added}
+        </span>
+      </Button>
+      <span className="sr-only" role="status">
+        {summary}
+      </span>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent side="sheet" data-testid="care-plan-sheet" aria-describedby="plan-sheet-note">
+          <DialogTitle className="sr-only">Care plan</DialogTitle>
+          <DialogDescription id="plan-sheet-note" className="sr-only">
+            The needs the agent heard and the services you added.
+          </DialogDescription>
+          <div aria-hidden="true" className="mx-auto h-1 w-10 shrink-0 rounded-full bg-border" />
+          <CarePlanCard />
+          <div className="flex flex-col gap-1.5 border-t border-border pt-3">
+            <p className="text-xs text-muted-foreground">How the agent searches, from the next message on</p>
+            <ModeToggle />
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 export function CarePlanApp() {
+  const wide = useIsWide();
   return (
     <CopilotKitProvider runtimeUrl="/api/copilotkit" agentId={AGENT_ID} showDevConsole={false} enableInspector={false}>
       <CarePlanProvider>
         <AgentUi />
-        <div className="mx-auto flex h-dvh max-w-7xl flex-col">
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-            <div>
-              <h1 className="text-base font-semibold">V2 care plan demo</h1>
-              <p className="text-xs text-muted-foreground">
+        <div className="mx-auto flex h-dvh max-w-7xl flex-col pt-[env(safe-area-inset-top)]">
+          <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2 md:py-3">
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-semibold">V2 care plan demo</h1>
+              <p className="hidden text-xs text-muted-foreground md:block">
                 Describe a situation in plain words. The agent fills the needs, searches V2 and builds a care plan.
               </p>
             </div>
-            <ModeToggle />
+            {wide ? <ModeToggle /> : <PlanSheet />}
           </header>
-          <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-            <main className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Chat">
+          <div className="flex min-h-0 flex-1">
+            <main className="flex min-h-0 min-w-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)]" aria-label="Chat">
               <Starters />
               <div className="min-h-0 flex-1">
                 <CopilotChat agentId={AGENT_ID} className="h-full" />
               </div>
             </main>
-            <div className="max-h-[45dvh] overflow-y-auto border-t border-border p-4 md:max-h-none md:w-96 md:border-t-0 md:border-l">
-              <CarePlanCard />
-            </div>
+            {wide && (
+              <div className="w-96 shrink-0 overflow-y-auto border-l border-border p-4">
+                <CarePlanCard />
+              </div>
+            )}
           </div>
         </div>
       </CarePlanProvider>

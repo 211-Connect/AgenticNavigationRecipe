@@ -1,6 +1,6 @@
 'use client';
 
-import { ClipboardCopy, Trash2 } from 'lucide-react';
+import { ChevronDown, ClipboardCopy, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import type { CodeNote, IntentEcho, V2Call } from '@care-plan/ui-types';
@@ -40,8 +40,11 @@ function CodeChip({ note }: { note: CodeNote }) {
 function V2Calls({ calls }: { calls: V2Call[] }) {
   if (calls.length === 0) return null;
   return (
-    <details className="rounded-lg border border-border p-3 text-sm" data-testid="v2-calls">
-      <summary className="cursor-pointer font-semibold">V2 calls ({calls.length})</summary>
+    <details className="group rounded-lg border border-border p-3 text-sm" data-testid="v2-calls">
+      <summary className="-my-2 flex min-h-11 cursor-pointer list-none items-center justify-between font-semibold md:my-0 md:min-h-0 [&::-webkit-details-marker]:hidden">
+        V2 calls ({calls.length})
+        <ChevronDown className="size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+      </summary>
       <p className="mt-2 text-xs text-muted-foreground">
         Every call the agent made. A URL holds no key: add your own <code>x-api-key</code> header to rerun it.
       </p>
@@ -135,7 +138,7 @@ export function CarePlanCard() {
                       aria-label={`Remove ${resource.name} from ${need.label}`}
                       disabled={running}
                       onClick={() => act({ type: 'remove', resource_id: resource.id, need_code: need.code })}
-                      className="rounded-md p-1 text-muted-foreground hover:bg-white focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-50"
+                      className="-my-1 -mr-1 flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-white focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-50 md:m-0 md:size-7"
                     >
                       <Trash2 className="size-3.5" aria-hidden="true" />
                     </button>

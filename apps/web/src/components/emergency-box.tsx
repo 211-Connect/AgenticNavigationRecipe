@@ -19,14 +19,14 @@ export function HotlineNumbers({ hotlines = [], soft = false }: { hotlines?: Hot
   return (
     <div className="flex flex-col gap-3" data-testid="hotlines">
       <p className={cn('font-semibold', soft ? 'text-base' : 'text-lg')}>You can talk to someone right now.</p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
         {hotlines.map((line, i) => (
           <a
             key={line.number}
             href={`tel:${line.number.replace(/[^0-9+]/g, '')}`}
             aria-label={`Call ${line.number}, ${line.label}`}
             className={cn(
-              'flex min-h-11 items-center gap-2 rounded-lg px-4 font-semibold no-underline',
+              'flex min-h-12 items-center justify-center gap-2 rounded-lg px-4 text-base font-semibold no-underline sm:min-h-11 sm:justify-start',
               i === 0
                 ? soft
                   ? 'bg-orange-700 text-white'

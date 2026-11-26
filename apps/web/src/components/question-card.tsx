@@ -168,7 +168,7 @@ function NeedQuestion({
             onChange={(event) => setOther(event.target.value)}
             placeholder="Something else? Say it in your own words"
             disabled={busy}
-            className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-white px-3 text-sm focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+            className="min-h-11 min-w-0 flex-1 rounded-lg border border-border bg-white px-3 text-base focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none md:min-h-9 md:text-sm"
           />
           <Button type="submit" variant="outline" disabled={busy || !other.trim()}>
             Send

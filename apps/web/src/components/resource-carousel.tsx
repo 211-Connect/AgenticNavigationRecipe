@@ -1,7 +1,7 @@
 'use client';
 
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 import { ResourceCard, type ResourceOptionData } from '@/components/resource-card';
 import { Badge } from '@/components/ui/badge';
@@ -44,6 +44,10 @@ export function ResourceCarousel({
 }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(options[0]?.id ?? null);
   const tiles = useRef(new Map<string, HTMLButtonElement>());
+  const track = useRef<HTMLDivElement>(null);
+  // True while the carousel scrolls because an option was picked, so that scroll is not
+  // read as a swipe.
+  const scrollingToPick = useRef(false);
   // The picked option can go away (dismissed): fall back to the first one left.
   const selected = options.find((o) => o.id === selectedId) ?? options[0];
   const index = selected ? options.indexOf(selected) : -1;
@@ -56,9 +60,40 @@ export function ResourceCarousel({
     if (!option) return;
     setSelectedId(option.id);
     const tile = tiles.current.get(option.id);
+    scrollingToPick.current = true;
+    setTimeout(() => (scrollingToPick.current = false), 600);
     tile?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
     if (focus) tile?.focus();
   };
+
+  // On a touch screen a swipe is the pick: when the carousel comes to rest, the option at
+  // its leading edge is selected and its card shows. With a mouse, a click picks.
+  const pickLeading = useCallback(() => {
+    const el = track.current;
+    if (!el || scrollingToPick.current) return;
+    const edge = el.getBoundingClientRect().left;
+    let best: string | null = null;
+    let distance = Infinity;
+    for (const [id, tile] of tiles.current) {
+      const d = Math.abs(tile.getBoundingClientRect().left - edge);
+      if (d < distance) [best, distance] = [id, d];
+    }
+    if (best) setSelectedId(best);
+  }, []);
+  useEffect(() => {
+    const el = track.current;
+    if (!el || typeof window.matchMedia !== 'function' || !window.matchMedia('(pointer: coarse)').matches) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const onScroll = () => {
+      clearTimeout(timer);
+      timer = setTimeout(pickLeading, 140);
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      el.removeEventListener('scroll', onScroll);
+    };
+  }, [pickLeading]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
@@ -104,16 +139,18 @@ export function ResourceCarousel({
               aria-label="Previous option"
               disabled={index <= 0}
               onClick={() => pick(index - 1)}
-              className="shrink-0 rounded-full border border-border bg-white p-1.5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-40"
+              className="hidden shrink-0 rounded-full border border-border bg-white p-1.5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-40 sm:block"
             >
               <ChevronLeft className="size-4" aria-hidden="true" />
             </button>
+            {/* A phone has no arrows: the next option peeks in from the right, and a swipe picks. */}
             <div
+              ref={track}
               role="radiogroup"
               aria-labelledby={groupId}
               onKeyDown={onKeyDown}
               data-testid="resource-carousel"
-              className="flex min-w-0 flex-1 snap-x snap-mandatory gap-2 overflow-x-auto scroll-smooth px-0.5 py-1"
+              className="-mx-4 flex min-w-0 flex-1 snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain px-4 py-1 [scrollbar-width:none] motion-safe:scroll-smooth sm:mx-0 sm:px-0.5 [&::-webkit-scrollbar]:hidden sm:[scrollbar-width:auto]"
             >
               {options.map((option, i) => {
                 const on = option.id === selected?.id;
@@ -133,7 +170,7 @@ export function ResourceCarousel({
                     data-testid="resource-option"
                     data-resource-id={option.id}
                     className={cn(
-                      'flex w-56 shrink-0 snap-start flex-col gap-1 rounded-lg border bg-white p-3 text-left focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none',
+                      'flex min-h-28 w-[78%] shrink-0 snap-start scroll-ml-4 flex-col gap-1 rounded-lg border bg-white p-3 text-left focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none sm:w-56 sm:scroll-ml-0',
                       on ? 'border-brand ring-1 ring-brand' : 'border-border hover:bg-muted',
                     )}
                   >
@@ -165,7 +202,7 @@ export function ResourceCarousel({
               aria-label="Next option"
               disabled={index >= options.length - 1}
               onClick={() => pick(index + 1)}
-              className="shrink-0 rounded-full border border-border bg-white p-1.5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-40"
+              className="hidden shrink-0 rounded-full border border-border bg-white p-1.5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none disabled:opacity-40 sm:block"
             >
               <ChevronRight className="size-4" aria-hidden="true" />
             </button>

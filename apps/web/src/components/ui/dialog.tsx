@@ -12,7 +12,7 @@ export const DialogDescription = DialogPrimitive.Description;
 export const DialogClose = DialogPrimitive.Close;
 
 type ContentProps = ComponentProps<typeof DialogPrimitive.Content> & {
-  /** `sheet` slides in from the right (the details drawer); `modal` is centred. */
+  /** `sheet`: from the bottom on a phone, from the right from md up. `modal` is centred. */
   side?: 'modal' | 'sheet';
   hideClose?: boolean;
 };
@@ -26,8 +26,8 @@ export function DialogContent({ className, children, side = 'modal', hideClose, 
         className={cn(
           'fixed z-50 flex flex-col gap-3 overflow-y-auto bg-white p-4 shadow-lg focus:outline-none md:p-6',
           side === 'modal'
-            ? 'top-1/2 left-1/2 max-h-[90dvh] w-[min(34rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg'
-            : 'inset-y-0 right-0 w-[min(28rem,100vw)] border-l border-border',
+            ? 'top-1/2 left-1/2 max-h-[90dvh] w-[min(34rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg'
+            : 'inset-x-0 bottom-0 max-h-[88dvh] rounded-t-2xl border-t border-border pt-12 pb-[max(1rem,env(safe-area-inset-bottom))] md:pt-6 md:inset-x-auto md:inset-y-0 md:right-0 md:max-h-none md:w-[28rem] md:rounded-none md:border-t-0 md:border-l md:pb-6',
           className,
         )}
         {...props}
@@ -36,7 +36,7 @@ export function DialogContent({ className, children, side = 'modal', hideClose, 
         {!hideClose && (
           <DialogPrimitive.Close
             aria-label="Close"
-            className="absolute top-3 right-3 rounded-md p-1 hover:bg-muted focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+            className="absolute top-1 right-1 flex size-11 items-center justify-center rounded-md hover:bg-muted focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none md:top-3 md:right-3 md:size-8"
           >
             <X className="size-4" aria-hidden="true" />
           </DialogPrimitive.Close>

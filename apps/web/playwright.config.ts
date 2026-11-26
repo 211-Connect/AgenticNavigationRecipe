@@ -13,7 +13,11 @@ export default defineConfig({
   workers: 1,
   reporter: [['list']],
   use: { baseURL: `http://localhost:${WEB_PORT}`, trace: 'retain-on-failure' },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', testIgnore: /mobile/, use: { ...devices['Desktop Chrome'] } },
+    // The phone is the first layout, so it gets its own run: 390 wide, touch, no hover.
+    { name: 'phone', testMatch: /mobile/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
+  ],
   webServer: [
     {
       command: `uv run uvicorn care_plan_api.server:app --port ${API_PORT}`,

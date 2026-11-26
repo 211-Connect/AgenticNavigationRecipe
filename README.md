@@ -151,6 +151,21 @@ Only `@openuidev/react-lang` is used: the language, the parser and the renderer.
 own component kit is not installed. To let a model compose the UI instead,
 `carePlanLibrary.prompt()` returns the same contract as a system prompt.
 
+## Phone first
+
+The page is laid out for a phone first and widens from there.
+
+- **Phone:** the chat has the whole screen. The care plan is a sheet that rises from the
+  bottom, opened from a button in the header that keeps a count of the services added. A
+  carousel shows one option with the next peeking in, and a swipe picks. A card's main
+  action spans the card. Details and the emergency question open as full-width sheets.
+- **From 768px:** the care plan sits beside the chat, the carousel gets arrows, and controls
+  tighten for a pointer.
+- Every control is a 44px target on a phone, nothing scrolls sideways down to 320px, inputs
+  are 16px so iOS does not zoom, and the layout keeps clear of the notch and home bar.
+
+`make test-e2e` runs a phone project (390 wide, touch) that checks these.
+
 ## Safety and privacy
 
 - V2 owns the emergency question. The agent relays it first and never suppresses it. Hotlines
