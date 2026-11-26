@@ -28,6 +28,9 @@ class Settings(BaseSettings):
 
     #: Scripted model and recorded V2 answers: the whole demo with no keys.
     demo_offline: bool = False
+    #: Offline only: how long the scripted reply takes. A streamed reply takes seconds, and
+    #: cards appear while it is still coming; the browser tests set this to be like that.
+    offline_reply_delay_ms: int = 0
     #: agent_led (default): the model fills needs and urgency and sends clarify=never.
     #: relay: the model sends only a query and relays V2's questions.
     default_mode: Mode = "agent_led"

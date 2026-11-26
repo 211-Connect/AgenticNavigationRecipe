@@ -53,7 +53,14 @@ export function ResourceCard({ resource, labels, added, busy, onAdd, onDismiss }
   const covers = resource.matched_needs ?? [];
   const age = ageRange(resource);
   const addButton = (
-    <Button size="sm" disabled={busy || added} onClick={onAdd} data-testid="add-to-plan">
+    <Button
+      size="sm"
+      disabled={busy || added}
+      onClick={onAdd}
+      data-testid="add-to-plan"
+      data-busy={busy ? 'true' : 'false'}
+      data-added={added ? 'true' : 'false'}
+    >
       {added ? <Check className="size-3.5" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
       {added ? 'Added' : 'Add to plan'}
     </Button>

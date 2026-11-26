@@ -11,7 +11,7 @@ import { QuestionCard } from '@/components/question-card';
 import { ResourceGroup } from '@/components/resource-group';
 import { Button } from '@/components/ui/button';
 import { STARTERS } from '@/lib/starters';
-import { AGENT_ID, useCarePlan } from '@/lib/use-care-plan';
+import { AGENT_ID, CarePlanProvider, useCarePlan } from '@/lib/use-care-plan';
 import { cn } from '@/lib/utils';
 
 /**
@@ -104,29 +104,31 @@ function ModeToggle() {
 export function CarePlanApp() {
   return (
     <CopilotKitProvider runtimeUrl="/api/copilotkit" agentId={AGENT_ID} showDevConsole={false} enableInspector={false}>
-      <AgentUi />
-      <div className="mx-auto flex h-dvh max-w-7xl flex-col">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-          <div>
-            <h1 className="text-base font-semibold">V2 care plan demo</h1>
-            <p className="text-xs text-muted-foreground">
-              Describe a situation in plain words. The agent fills the needs, searches V2 and builds a care plan.
-            </p>
-          </div>
-          <ModeToggle />
-        </header>
-        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Chat">
-            <Starters />
-            <div className="min-h-0 flex-1">
-              <CopilotChat agentId={AGENT_ID} className="h-full" />
+      <CarePlanProvider>
+        <AgentUi />
+        <div className="mx-auto flex h-dvh max-w-7xl flex-col">
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+            <div>
+              <h1 className="text-base font-semibold">V2 care plan demo</h1>
+              <p className="text-xs text-muted-foreground">
+                Describe a situation in plain words. The agent fills the needs, searches V2 and builds a care plan.
+              </p>
             </div>
-          </main>
-          <div className="max-h-[45dvh] overflow-y-auto border-t border-border p-4 md:max-h-none md:w-96 md:border-t-0 md:border-l">
-            <CarePlanCard />
+            <ModeToggle />
+          </header>
+          <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+            <main className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Chat">
+              <Starters />
+              <div className="min-h-0 flex-1">
+                <CopilotChat agentId={AGENT_ID} className="h-full" />
+              </div>
+            </main>
+            <div className="max-h-[45dvh] overflow-y-auto border-t border-border p-4 md:max-h-none md:w-96 md:border-t-0 md:border-l">
+              <CarePlanCard />
+            </div>
           </div>
         </div>
-      </div>
+      </CarePlanProvider>
     </CopilotKitProvider>
   );
 }

@@ -7,6 +7,7 @@ agent is plain code, so behaviour around safety is the same on every model.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from pathlib import Path
@@ -91,7 +92,8 @@ def load_scenarios(directory: Path | None = None) -> dict[str, dict[str, Any]]:
 class ScriptedModel:
     """Answers from fixtures/scenarios: the same words in always give the same update out."""
 
-    def __init__(self, scenarios: dict[str, dict[str, Any]] | None = None):
+    def __init__(self, scenarios: dict[str, dict[str, Any]] | None = None, reply_delay: float = 0):
+        self._reply_delay = reply_delay
         self._turns: dict[str, dict[str, Any]] = {}
         for scenario in (scenarios if scenarios is not None else load_scenarios()).values():
             for turn in scenario["turns"]:
@@ -115,6 +117,8 @@ class ScriptedModel:
         turn = self._turns.get(self._key(last_text))
         text = (turn or {}).get("reply") or "Here is what I found. Tap a card to add it to your plan."
         message_id = f"reply-{uuid.uuid4()}"
+        if self._reply_delay:
+            await asyncio.sleep(self._reply_delay)
         # A scripted reply does not stream, so it is emitted as one AG-UI text message.
         await adispatch_custom_event(
             "manually_emit_message", {"message_id": message_id, "message": text}, config=config
@@ -123,4 +127,6 @@ class ScriptedModel:
 
 
 def build_model(settings: Settings) -> PlanModel:
-    return ScriptedModel() if settings.demo_offline else OpenRouterModel(settings)
+    if settings.demo_offline:
+        return ScriptedModel(reply_delay=settings.offline_reply_delay_ms / 1000)
+    return OpenRouterModel(settings)
