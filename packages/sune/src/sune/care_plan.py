@@ -198,7 +198,8 @@ class V2Call(BaseModel):
     url: str
     #: `place_lookup` is the Regions typeahead, `place_outline` one Region's GeoJSON.
     #: `resource_details` is the batch fetch of the listed services' full records.
-    purpose: Literal["search", "emergency_check", "place_lookup", "place_outline", "resource_details"]
+    #: `tenant_states` is the one search that learns which states the tenant serves.
+    purpose: Literal["search", "emergency_check", "place_lookup", "place_outline", "resource_details", "tenant_states"]
     status: int = 200
     urgency: str | None = None
     needs: list[str] = Field(default_factory=list)

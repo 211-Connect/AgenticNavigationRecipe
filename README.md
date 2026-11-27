@@ -113,6 +113,9 @@ lines, rent and utility programs) needs no place.
   two could fit. A ZIP code on its own is set at once. "Search without a place"
   (`skip_place`) searches anyway, and code never asks again.
 - No wait in danger: once the person is in danger, safety help is searched with no place.
+- The lookup favours the tenant's states: `V2_HOME_STATES`, or else the states the tenant's own
+  services are in, learned with one search per server start (`tenant_states` in "V2 calls").
+  A favour, not a filter, since people cross state lines: "King County" means WA for a WA tenant.
 
 1. **Route.** Applies card actions and the taps held on the page, then picks a branch.
 2. **Fan out.** A new message starts three branches together:

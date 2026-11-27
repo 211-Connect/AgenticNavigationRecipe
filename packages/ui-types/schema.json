@@ -1733,7 +1733,8 @@
             "emergency_check",
             "place_lookup",
             "place_outline",
-            "resource_details"
+            "resource_details",
+            "tenant_states"
           ],
           "title": "Purpose",
           "type": "string"

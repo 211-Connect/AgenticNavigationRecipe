@@ -129,6 +129,7 @@ from .plan_ops import (
     attach_details,
     details_from_record,
     missing_details,
+    states_of_hits,
     GENERAL_NEEDS,
     SHOW_MORE,
     broader_need,
@@ -155,6 +156,9 @@ NOTHING_MESSAGE = "I have not found services yet. Tell me a little more about wh
 WRAP_UP_MESSAGE = ("That is every need you told me about. Your plan holds what you added. "
                    "Tell me if there is anything else.")
 PLACE_OPTIONS = 5
+#: The one search that learns where the tenant's services are (see _home_states).
+TENANT_PROBE_QUERY = "help"
+TENANT_PROBE_LIMIT = 50
 #: The most services one need's list holds.
 MAX_SHOWN = 10
 
@@ -335,7 +339,32 @@ def build_graph(
 ):
     """Compile the graph. The model, the V2 client and the geocoder are passed in, so tests
     swap all three."""
-    home_states = tuple(s.strip().upper() for s in settings.v2_home_states.split(",") if s.strip())
+    configured_states = tuple(s.strip().upper() for s in settings.v2_home_states.split(",") if s.strip())
+    #: What the probe learned, once per process: the tenant's data does not change per person.
+    learned_states: list[tuple[str, ...]] = []
+
+    async def _home_states(calls: list[dict[str, Any]], turn: int) -> tuple[str, ...]:
+        """The states the place lookup favours: V2_HOME_STATES, else the states the tenant's
+        own services are in (one search, then cached). None offline: the recorded answers
+        are not a tenant. A failed probe is tried again next time."""
+        if configured_states:
+            return configured_states
+        if learned_states:
+            return learned_states[0]
+        if settings.demo_offline:
+            return ()
+        params = SearchParams(query=TENANT_PROBE_QUERY, clarify="never", limit=TENANT_PROBE_LIMIT)
+        try:
+            result = await v2.search(params)
+        except V2Error as error:
+            calls.append(V2Call(url=error.url, purpose="tenant_states", status=error.status,
+                                query=params.query, turn=turn).model_dump())
+            return ()
+        states = states_of_hits(result.response.hits)
+        calls.append(V2Call(url=result.url, purpose="tenant_states", query=params.query,
+                            total=total_of(result.response), turn=turn).model_dump())
+        learned_states.append(states)
+        return states
 
     def plan_of(state: AgentState) -> CarePlan:
         raw = state.get("care_plan") or {}
@@ -416,7 +445,7 @@ def build_graph(
         found: list[dict[str, Any]] = []
         if not looks_like_address(words):
             name, state = split_state(words)
-            states = (state,) if state else home_states
+            states = (state,) if state else await _home_states(calls, turn)
 
             async def lookup(types: tuple[str, ...]) -> list[dict[str, Any]]:
                 try:
@@ -458,17 +487,19 @@ def build_graph(
         return {"id": region.id, "name": name, "type": region.type, "state": region.state,
                 "centroid": region.centroid.model_dump() if region.centroid else None}
 
-    def _named(words: str, options: list[dict[str, Any]], plan: CarePlan | None = None) -> dict[str, Any] | None:
+    def _named(words: str, options: list[dict[str, Any]], plan: CarePlan | None = None,
+               home: tuple[str, ...] = ()) -> dict[str, Any] | None:
         """The one city or county the words name exactly ("seattle" is Seattle, WA), when only
-        one does. "King County" names two (TX and WA): then the one in the home states, or in
-        the state every service found so far is in, if exactly one is; else none."""
+        one does. "King County" names two (TX and WA): then the one in the home states (the
+        tenant's), or in the state the services found so far are in, if exactly one is; else
+        none, and the agent asks."""
         name, state = split_state(words)
         key = " ".join(name.lower().split())
         exact = [o for o in options if o["type"] in PLACE_KINDS
                  and " ".join(o["name"].split(",")[0].lower().split()) == key
                  and (not state or (o.get("state") or "") == state)]
         if len(exact) > 1 and not state:
-            known = set(home_states) or _found_states(plan)
+            known = set(home) or _found_states(plan)
             exact = [o for o in exact if (o.get("state") or "") in known]
         return exact[0] if len(exact) == 1 else None
 
@@ -1121,7 +1152,7 @@ def build_graph(
                 name = await _set_place(plan, found_places[0]["id"], place_options, place_calls, turn)
                 results[call["id"]] = f"set: {name}" if name else "nothing found for that ZIP code"
                 continue
-            town = _named(words, found_places, plan)
+            town = _named(words, found_places, plan, await _home_states(place_calls, turn))
             if town is not None:
                 # The words name one city or county exactly: not ambiguous either.
                 name = await _set_place(plan, town["id"], place_options, place_calls, turn)

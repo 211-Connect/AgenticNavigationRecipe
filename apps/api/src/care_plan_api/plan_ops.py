@@ -426,6 +426,22 @@ def details_from_record(record: ResourceRecord, page_url: str | None = None) -> 
     )
 
 
+def states_of_hits(hits: list[Hit], share: float = 0.2, minimum: int = 5) -> tuple[str, ...]:
+    """The states a tenant serves, from where its services are: each state holding at least
+    `share` of the hits that have an address, most first. Fewer than `minimum` addressed hits
+    tell nothing. A bias for the place lookup, never a filter: people cross state lines."""
+    counts: dict[str, int] = {}
+    for hit in hits:
+        physical = ((hit.source.get("location") or {}).get("physical_address") or {})
+        state = str(physical.get("state") or "").strip().upper()
+        if len(state) == 2:
+            counts[state] = counts.get(state, 0) + 1
+    total = sum(counts.values())
+    if total < minimum:
+        return ()
+    return tuple(s for s, n in sorted(counts.items(), key=lambda kv: -kv[1]) if n / total >= share)
+
+
 def detail_key(resource: Resource) -> str:
     """The id the resource endpoints know a service by."""
     return resource.service_at_location_id or resource.id

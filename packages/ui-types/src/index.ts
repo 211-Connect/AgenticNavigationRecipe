@@ -388,7 +388,7 @@ export interface Tap {
  */
 export interface V2Call {
   needs?: string[];
-  purpose: 'search' | 'emergency_check' | 'place_lookup' | 'place_outline' | 'resource_details';
+  purpose: 'search' | 'emergency_check' | 'place_lookup' | 'place_outline' | 'resource_details' | 'tenant_states';
   query?: string | null;
   status?: number;
   total?: number | null;
