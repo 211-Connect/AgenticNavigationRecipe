@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import parse_qsl, quote_plus, urlsplit
 
 from sune import (
+    SearchSignal,
     SENSITIVE_CODES,
     UNKNOWN_NEED,
     CarePlan,
@@ -34,6 +35,47 @@ MAX_CANDIDATES = 9
 MAX_POOL = 60
 #: Services one "next page" adds to the end of a list: the page the person sees is 10.
 SHOW_MORE = 10
+
+
+def covers(response: SearchResponse, code: str, broad: str | None = None) -> bool:
+    """True when a hit is for the need: V2 matched it to the code, or, for a search widened to
+    the broader need, to that need or any need under it."""
+    for hit in response.hits:
+        matched = hit.matched_needs or []
+        if code in matched:
+            return True
+        if broad and any(m == broad or m.startswith(f"{broad}-") for m in matched):
+            return True
+    return False
+
+
+def broader_need(code: str) -> str | None:
+    """The tier-1 need over a tier-2 one: N-TRN-04 -> N-TRN. None for a tier-1 code."""
+    parts = code.split("-")
+    if len(parts) < 3:
+        return None
+    parent = "-".join(parts[:2])
+    return parent if parent != code else None
+
+
+def record_signal(plan: CarePlan, signal: SearchSignal) -> None:
+    """Keep a widened search or a service gap, once per need, area and kind, with a case note
+    a person can read. A gap later filled by a widened search is replaced, not kept twice."""
+    key = (signal.kind, signal.need_code, signal.place)
+    plan.signals = [s for s in plan.signals if (s.kind, s.need_code, s.place) != key]
+    if signal.kind == "widened":
+        plan.signals = [s for s in plan.signals if not (s.kind == "service_gap" and s.need_code == signal.need_code)]
+    plan.signals.append(signal)
+    where = f" near {signal.place}" if signal.place else ""
+    text = (
+        f"Possible service gap: {signal.need_label}{where}. Nothing fit, even after widening "
+        f"({'; '.join(signal.steps) or 'no wider search possible'})."
+        if signal.kind == "service_gap"
+        else f"Found by widening: {signal.need_label}{where} ({'; '.join(signal.steps)})."
+    )
+    known = {n.text for n in plan.case_notes}
+    if text not in known:
+        plan.case_notes.append(CaseNote(text=text, turn=signal.turn))
 
 
 def params_from_url(url: str, next_page: bool = False) -> SearchParams:

@@ -23,7 +23,7 @@ const questions = [{
 function withHold(running = false) {
   const hold = new Hold();
   const value: CarePlanContext = {
-    messages: [], plan: { needs: [] }, calls: [], ready: true, running, hasMessages: true, hold,
+    activity: null, messages: [], plan: { needs: [] }, calls: [], ready: true, running, hasMessages: true, hold,
     act: vi.fn(), send: vi.fn(async () => {}),
   };
   const wrapper = ({ children }: { children: ReactNode }) => (

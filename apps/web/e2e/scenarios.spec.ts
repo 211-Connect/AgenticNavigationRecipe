@@ -200,6 +200,30 @@ test('the plan shares by email, text or PDF, and a second add says so with Undo'
   await expect(page.getByTestId('plan-count')).toHaveText('1');
 });
 
+test('nothing near the person, even searching wider, is flagged as a possible service gap', async ({ page }) => {
+  await page.goto('/');
+  const input = page.getByRole('textbox').first();
+  await input.fill('I need help moving to my section 8 housing I just got');
+  await input.press('Enter');
+  await answerPlace(page, '98101');
+  // Code widened the search (the area, then the broader need) and found nothing that fits.
+  await expect(page.getByTestId('service-gap')).toContainText('possible service gap');
+  // The page keeps what the agent did, step by step: the lookup, the search near the
+  // person, the two widenings, and the gap.
+  const trail = page.getByTestId('agent-trail').locator('li');
+  await expect.poll(() => trail.evaluateAll((items) => items.map((i) => i.getAttribute('data-kind')))).toEqual(
+    ['place', 'searching', 'widening', 'widening', 'gap'],
+  );
+  await expect(page.getByTestId('agent-trail')).toContainText('Searched anywhere');
+  await expect(page.getByTestId('agent-trail')).toContainText('Tried Transportation');
+  await expect(page.getByTestId('result').first()).toBeVisible(); // what came back, to refer on
+  const plan = await openPlan(page);
+  const signal = plan.getByTestId('plan-signals').locator('[data-kind="service_gap"]');
+  await expect(signal).toContainText('Help Moving My Things');
+  await expect(signal).toContainText('area: 98101');
+  await expect(plan.getByTestId('case-notes')).toContainText('Possible service gap');
+});
+
 test('the ack shows first, before any card, and the reply does not repeat it', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'The veteran' }).click();

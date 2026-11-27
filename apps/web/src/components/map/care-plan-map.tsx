@@ -2,7 +2,7 @@
 
 import maplibregl, { AttributionControl, LngLatBounds, Marker, Popup, type StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { MonitorSmartphone, Minus, Plus, X } from 'lucide-react';
+import { MonitorSmartphone, Minus, Plus, X, Expand } from 'lucide-react';
 import { Protocol } from 'pmtiles';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -13,7 +13,7 @@ import { boundsOf, mapData, type MapService, type MapSite } from '@/lib/map-data
 import { cn } from '@/lib/utils';
 
 import { MapSitePopup, ServicePopup } from './map-popup';
-import { setActive, setArea, setSites, siteAt } from './map-layers';
+import { setActive, setArea, setAreaWidened, setSites, siteAt } from './map-layers';
 
 /**
  * The care plan on a map, drawn the way Norse draws its search map: MapLibre on the same
@@ -45,7 +45,13 @@ function addPmtiles() {
 
 type OpenPopup = { element: HTMLDivElement; key: string; service?: MapService; popup: Popup };
 
-export function CarePlanMap({ className, needCode }: { className?: string; needCode?: string | null }) {
+/**
+ * `scope`: how far the search reaches now. `anywhere` (a widened search): the area outline
+ * steps back, the map zooms out to show the wider search, and a chip says so.
+ */
+export function CarePlanMap({ className, needCode, scope = 'place', broad }: {
+  className?: string; needCode?: string | null; scope?: 'place' | 'anywhere'; broad?: string | null;
+}) {
   const { plan, act } = useCarePlan();
   const data = useMemo(() => mapData(plan, needCode), [plan, needCode]);
   const actRef = useRef(act);
@@ -248,6 +254,18 @@ export function CarePlanMap({ className, needCode }: { className?: string; needC
 
   useEffect(draw, [draw]);
 
+  // The search widened: the outline steps back and the view opens out, so the map shows
+  // the search growing. Back to the area when a search is near the person again.
+  const widened = scope === 'anywhere' && Boolean(data.area);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    setAreaWidened(map, widened);
+    if (widened && data.sites.filter((s) => s.tone === 'step').length === 0) {
+      map.easeTo({ zoom: Math.min(map.getZoom(), 6.4), duration: 1200 });
+    }
+  }, [widened, loaded, data]);
+
   // The row the person opened is the active pin, brought into view.
   useEffect(() => {
     const map = mapRef.current;
@@ -329,6 +347,15 @@ export function CarePlanMap({ className, needCode }: { className?: string; needC
               <Minus aria-hidden className="size-4" />
             </button>
           </div>
+          {(widened || broad) && (
+            <p
+              data-testid="map-scope"
+              className="toast pointer-events-none absolute top-2 left-2 flex items-center gap-1.5 rounded-lg border border-white/80 bg-white/85 px-2.5 py-1 text-xs font-medium text-brand shadow-sm backdrop-blur"
+            >
+              <Expand className="size-3.5" aria-hidden="true" />
+              {broad ? `Broader need: ${broad}` : `Searching beyond ${data.area?.name ?? 'your area'}`}
+            </p>
+          )}
           {tip && (
             <div
               role="tooltip"

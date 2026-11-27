@@ -205,6 +205,28 @@ export function CarePlanCard() {
             </section>
           )}
 
+          {(plan?.signals ?? []).length > 0 && (
+            <section aria-labelledby="plan-signals" className="flex flex-col gap-1.5" data-testid="plan-signals">
+              <h4 id="plan-signals" className="text-xs font-medium text-muted-foreground">Search signals</h4>
+              <ul className="flex flex-col gap-1">
+                {(plan?.signals ?? []).map((s) => (
+                  <li key={`${s.kind}-${s.need_code}-${s.place ?? ''}`} data-kind={s.kind} className="flex flex-col">
+                    <span className="flex items-center gap-1.5">
+                      <Badge className={s.kind === 'service_gap' ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-brand/30 text-brand'}>
+                        {s.kind === 'service_gap' ? 'Possible service gap' : 'Widened'}
+                      </Badge>
+                      <span className="font-medium">{s.need_label}</span>
+                      <span className="font-mono text-xs text-muted-foreground">{s.need_code}</span>
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {[s.place, ...(s.steps ?? [])].filter(Boolean).join(' · ')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {notes.length > 0 && (
             <section aria-labelledby="plan-notes" className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2">

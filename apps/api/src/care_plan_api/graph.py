@@ -59,6 +59,7 @@ from sune import (
     IntentEcho,
     Place,
     PlanNeed,
+    SearchSignal,
     V2Call,
     build_query,
     is_need,
@@ -126,9 +127,12 @@ from .plan_ops import (
     apply_action,
     apply_update,
     SHOW_MORE,
+    broader_need,
+    covers,
     file_results,
     params_from_url,
     place_gate,
+    record_signal,
     refocus,
     switch_focus,
 )
@@ -341,6 +345,14 @@ def build_graph(
             ToolMessage(content="shown", tool_call_id=call_id, id=f"{call_id}-result"),
         ]
 
+    async def _activity(config: RunnableConfig, kind: str, text: str, **detail: Any) -> None:
+        """What the agent is doing now, for the page: a CUSTOM event, sent the moment a step
+        starts. Not chat and not state: nothing is kept, nothing reaches the model."""
+        try:
+            await adispatch_custom_event("agent_activity", {"kind": kind, "text": text, **detail}, config=config)
+        except Exception:  # noqa: BLE001 - a status line must never cost the turn
+            pass
+
     async def _say(text: str, config: RunnableConfig) -> AIMessage:
         message_id = f"message-{uuid.uuid4()}"
         await adispatch_custom_event(
@@ -423,6 +435,60 @@ def build_graph(
         args = AskPlaceArgs(need_code=need.code, need_label=need.label,
                             kind=place_kind(need.code) or "visit", stem=stem, note=note)
         return await _draw(ASK_PLACE, args.model_dump(), config)
+
+    async def _widen(plan: CarePlan, code: str, params: SearchParams, result: Any, response: Any,
+                     calls: list[V2Call], turn: int, note: str, config: RunnableConfig) -> tuple[Any, Any, str]:
+        """Loosen a search that found nothing for its need: drop the area, then search the
+        broader need with no words. The first step that finds something wins; its results
+        are filed, and the search is recorded as widened. If none does, the first answer is
+        kept and the search is recorded as a possible service gap."""
+        need = plan.need(code)
+        label = need.label if need else label_of(code)
+        place = plan.place.label if plan.place else None
+        steps: list[str] = []
+        ladder: list[tuple[str, SearchParams, str | None, str]] = []
+        if params.region or params.coords:
+            ladder.append((f"area: {place or 'your area'} → anywhere",
+                           params.model_copy(update={"region": (), "coords": None}), None,
+                           f"Nothing for {label.lower()} near {place or 'you'}. Searching anywhere…"))
+        broad = broader_need(code)
+        if broad:
+            ladder.append((f"need: {label} → {label_of(broad)}",
+                           params.model_copy(update={"needs": (broad,), "query": None, "region": (), "coords": None}),
+                           broad, f"Still nothing. Trying the broader need, {label_of(broad)}…"))
+        last_url = result.url
+        for step, wider, over, says in ladder:
+            await _activity(config, "widening", says, need_code=code, scope="anywhere",
+                            broad=label_of(over) if over else None)
+            try:
+                attempt = await v2.search(wider)
+            except V2Error as error:
+                calls.append(V2Call(url=error.url, purpose="search", status=error.status, urgency=wider.urgency,
+                                    needs=list(wider.needs), query=wider.query, turn=turn))
+                continue
+            calls.append(V2Call(url=attempt.url, purpose="search", urgency=wider.urgency, needs=list(wider.needs),
+                                query=wider.query, total=total_of(attempt.response),
+                                weak_match=attempt.response.weak_match, turn=turn))
+            steps.append(step)
+            last_url = attempt.url
+            if covers(attempt.response, code, over):
+                await _activity(config, "found", f"Found {len(attempt.response.hits)} by searching wider", need_code=code,
+                                scope="anywhere", broad=label_of(over) if over else None)
+                record_signal(plan, SearchSignal(kind="widened", need_code=code, need_label=label, place=place,
+                                                 steps=steps, query=params.query, url=attempt.url, turn=turn))
+                return attempt, attempt.response, note + (
+                    f" Nothing for {label} came back at first, so code widened the search ({'; '.join(steps)}). "
+                    "Say these are from a wider search, and that they may refer the person on."
+                )
+        await _activity(config, "gap", "Nothing fits, even searching wider. Flagged as a possible service gap.",
+                        need_code=code, scope="anywhere")
+        record_signal(plan, SearchSignal(kind="service_gap", need_code=code, need_label=label, place=place,
+                                         steps=steps, query=params.query, url=last_url, turn=turn))
+        return result, response, note + (
+            f" Nothing covers {label}{f' near {place}' if place else ''}, even after widening"
+            f"{f' ({chr(59).join(steps)})' if steps else ''}. It is recorded as a possible service gap. Say so "
+            "plainly; offer what came back only as a place that may refer them on, and suggest calling 211."
+        )
 
     async def _show_more(plan: CarePlan, need: PlanNeed, calls: list[dict[str, Any]], turn: int) -> None:
         """The next page of the need's last search, same parameters: what is new joins the end
@@ -688,6 +754,11 @@ def build_graph(
         ]
         scratch = list(state.get("scratch") or [])
         prompt = [*transcript, HumanMessage(AGENT_NOTES.format(notes=_notes(state, plan))), *scratch]
+        focus = plan.need(plan.focus) if plan.focus else None
+        await _activity(config, "thinking",
+                        "Reading what you said…" if not scratch else
+                        (f"Choosing the best for {focus.label.lower()}…" if focus else "Thinking…"),
+                        need_code=plan.focus)
         message = await model.agent_step(
             AgentStep(
                 messages=prompt,
@@ -834,6 +905,7 @@ def build_graph(
             except ValidationError as error:
                 results[call["id"]] = f"error: {error.errors()[:3]}"
                 continue
+            await _activity(config, "place", f"Looking up {words}…")
             found_places = await _find_place(words, place_calls, turn)
             place_options.update({o["id"]: o for o in found_places})
             if len(found_places) == 1 and found_places[0]["type"] == "zip":
@@ -927,6 +999,12 @@ def build_graph(
             searches += 1
             jobs.append((call, codes, params))
 
+        for _, codes, p in jobs:
+            need = plan.need(codes[0]) if codes else None
+            near = f" near {plan.place.label}" if plan.place and plan.place.label and (p.region or p.coords) else ""
+            await _activity(config, "searching", f"Searching for “{p.query or (need.label if need else 'help')}”{near}",
+                            need_code=codes[0] if codes else None, scope="place" if near else "anywhere")
+
         async def send(params: SearchParams):
             try:
                 return await v2.search(params)
@@ -943,6 +1021,10 @@ def build_graph(
             v2_calls.append(V2Call(url=result.url, purpose="search", urgency=params.urgency,
                                    needs=codes, query=params.query, total=total_of(response),
                                    weak_match=response.weak_match, turn=turn))
+            # Nothing for the need: widen in code, the area first, then the need, and keep
+            # the outcome as a signal either way.
+            if len(codes) == 1 and codes[0] != UNKNOWN_NEED and not covers(response, codes[0]):
+                result, response, note = await _widen(plan, codes[0], params, result, response, v2_calls, turn, note, config)
             filed = codes
             if not codes:
                 # Words only: show V2's guesses as badges, and the hits in one group.

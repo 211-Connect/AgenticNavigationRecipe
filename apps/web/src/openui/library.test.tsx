@@ -28,7 +28,7 @@ const parse = (text: string) => {
 
 function withPlan(plan: CarePlan, overrides: Partial<CarePlanContext> = {}) {
   const value: CarePlanContext = {
-    messages: [], plan, calls: [], ready: true, running: false, hasMessages: true, hold: new Hold(),
+    activity: null, messages: [], plan, calls: [], ready: true, running: false, hasMessages: true, hold: new Hold(),
     act: vi.fn(), send: vi.fn(async () => {}), ...overrides,
   };
   const wrapper = ({ children }: { children: ReactNode }) => (

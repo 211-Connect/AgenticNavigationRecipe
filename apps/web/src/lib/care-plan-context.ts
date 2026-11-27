@@ -14,7 +14,22 @@ export type ChatMessage = {
   toolCalls?: { id: string; function: { name: string; arguments: string } }[];
 };
 
+/** What the agent is doing now, from its `agent_activity` events. Cleared when a run ends. */
+export type Activity = {
+  kind: 'thinking' | 'place' | 'searching' | 'widening' | 'found' | 'gap';
+  text: string;
+  need_code?: string | null;
+  /** `anywhere`: the search dropped the person's area. */
+  scope?: 'place' | 'anywhere';
+  /** The broader need a widened search used. */
+  broad?: string | null;
+};
+
 export type CarePlanContext = {
+  /** The step the agent is on, while a run goes. */
+  activity: Activity | null;
+  /** Every step of the last run, in order. */
+  trail?: Activity[];
   /** The conversation, oldest first. */
   messages: ChatMessage[];
   plan: CarePlan | undefined;

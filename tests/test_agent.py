@@ -629,3 +629,68 @@ async def test_picking_a_location_costs_no_model_call_and_a_tapped_location_pick
                          "choices": [{"label": "Olympia", "value": "fixture-020"}, {"label": "Seattle", "value": "fixture-024"}]}
     await s.tap({"kind": "followup", "question_id": "fq-9", "picked": ["fixture-020"]}, followups=followups)
     assert s.plan.need("N-FOD-02").picked == {"wic clinic|example health district": "fixture-020"}
+
+
+# ---- widening a search that found nothing, and the signals it leaves ----
+
+MOVING = "I need help moving into my new apartment"
+MOVING_CASE = call("update_case", needs=[{"code": "N-TRN-04", "urgency": "U-X"}])
+MOVING_SEARCH = call("search_v2", needs=["N-TRN-04"], urgency="U-X", query="movers")
+SEATTLE = {"place": {"label": "98119 — Seattle, WA", "region": ["zip:98119"]}}
+
+
+def _answer(fixtures, name, request, matched):
+    """A V2 answer for one request: the rent fixture's hits, with these matched_needs."""
+    body = json.loads(json.dumps(fixtures["veteran_search_rent"]["body"]))
+    for hit in body["search"]["hits"]["hits"]:
+        hit["matched_needs"] = list(matched)
+    return name, {"request": request, "status": 200, "body": body}
+
+
+@pytest.fixture
+def moving_fixtures(fixtures):
+    added = dict([
+        _answer(fixtures, "t_moving_zip", {"query": "movers", "needs": "N-TRN-04", "clarify": "never",
+                                            "region": "zip:98119", "limit": "10"}, []),
+        _answer(fixtures, "t_moving_anywhere", {"query": "movers", "needs": "N-TRN-04", "clarify": "never",
+                                                 "limit": "10"}, []),
+        _answer(fixtures, "t_moving_check", {"query": MOVING, "clarify": "never", "limit": "1"}, []),
+    ])
+    fixtures.update(added)
+    yield fixtures
+    for name in added:
+        fixtures.pop(name, None)
+
+
+async def test_a_search_that_finds_nothing_is_widened_in_code_and_recorded(moving_fixtures):
+    # Nothing near 98119; anywhere, the service is there.
+    moving_fixtures["t_moving_anywhere"]["body"]["search"]["hits"]["hits"][0]["matched_needs"] = ["N-TRN-04"]
+    s = Session(model=script(MOVING, [MOVING_CASE, MOVING_SEARCH], [call("present_plan", message="Here is help.")]))
+    await s.say(MOVING, care_plan=SEATTLE)
+    searches = [params(c["url"]) for c in s.calls("search")]
+    assert [p.get("region") for p in searches] == ["zip:98119", None]
+    (signal,) = s.plan.signals
+    assert (signal.kind, signal.need_code, signal.place) == ("widened", "N-TRN-04", "98119 — Seattle, WA")
+    assert signal.steps == ["area: 98119 — Seattle, WA → anywhere"]
+    assert any(n.text.startswith("Found by widening: ") for n in s.plan.case_notes)
+    # The list is the wider search's.
+    assert s.plan.need("N-TRN-04").v2_url == s.calls("search")[-1]["url"]
+
+
+async def test_nothing_even_after_widening_is_a_possible_service_gap(moving_fixtures):
+    s = Session(model=script(MOVING, [MOVING_CASE, MOVING_SEARCH], [call("present_plan", message="Here is help.")]))
+    await s.say(MOVING, care_plan=SEATTLE)
+    # The area, then the broader need with no words: three searches in all, by code.
+    searches = [params(c["url"]) for c in s.calls("search")]
+    assert [(p["needs"], p.get("region"), p.get("query")) for p in searches] == [
+        ("N-TRN-04", "zip:98119", "movers"),
+        ("N-TRN-04", None, "movers"),
+        ("N-TRN", None, None),
+    ]
+    (signal,) = s.plan.signals
+    assert signal.kind == "service_gap"
+    assert signal.steps == ["area: 98119 — Seattle, WA → anywhere", "need: Help Moving My Things → Transportation"]
+    note = next(n.text for n in s.plan.case_notes if n.text.startswith("Possible service gap"))
+    assert "98119" in note
+    # What came back first is still listed, as a place that may refer them on.
+    assert s.plan.need("N-TRN-04").v2_url == s.calls("search")[0]["url"]

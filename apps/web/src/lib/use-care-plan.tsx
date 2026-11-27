@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import type { Action, SharedState } from '@care-plan/ui-types';
 
-import { CarePlanContextObject as Context, type CarePlanContext, type ChatMessage } from '@/lib/care-plan-context';
+import { CarePlanContextObject as Context, type Activity, type CarePlanContext, type ChatMessage } from '@/lib/care-plan-context';
 import { Hold } from '@/lib/hold';
 
 export { useCarePlan } from '@/lib/care-plan-context';
@@ -48,6 +48,9 @@ export function CarePlanProvider({ children }: { children: ReactNode }) {
 
   const [running, setRunning] = useState(agent.isRunning);
   const [messages, setMessages] = useState<ChatMessage[]>(() => [...(agent.messages as ChatMessage[])]);
+  // What the agent did this run, step by step, as each started. Kept after the run, so the
+  // page can say what was done; a new run starts a new trail.
+  const [trail, setTrail] = useState<Activity[]>([]);
   useEffect(() => {
     setRunning(agent.isRunning);
     setMessages([...(agent.messages as ChatMessage[])]);
@@ -57,7 +60,13 @@ export function CarePlanProvider({ children }: { children: ReactNode }) {
       onEvent: () => {
         queueMicrotask(() => setMessages([...(agent.messages as ChatMessage[])]));
       },
-      onRunInitialized: () => setRunning(true),
+      onRunInitialized: () => {
+        setRunning(true);
+        setTrail([]);
+      },
+      onCustomEvent: ({ event }) => {
+        if (event.name === 'agent_activity') setTrail((t) => [...t, event.value as Activity]);
+      },
       onRunFinalized: () => {
         setRunning(false);
         setTimeout(() => void flush(), 0);
@@ -85,8 +94,8 @@ export function CarePlanProvider({ children }: { children: ReactNode }) {
   const calls = state.v2_calls;
   const hasMessages = messages.length > 0;
   const value = useMemo<CarePlanContext>(
-    () => ({ messages, plan, calls: calls ?? [], ready: isReady, running, hasMessages, hold, act, send }),
-    [messages, plan, calls, isReady, running, hasMessages, hold, act, send],
+    () => ({ activity: running ? trail[trail.length - 1] ?? null : null, trail, messages, plan, calls: calls ?? [], ready: isReady, running, hasMessages, hold, act, send }),
+    [trail, messages, plan, calls, isReady, running, hasMessages, hold, act, send],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

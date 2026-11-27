@@ -1,13 +1,14 @@
 'use client';
 
-import { ArrowLeft, ArrowRight, Check, Loader2, MapPin, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Expand, Loader2, MapPin, Search, TriangleAlert } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useEffect, useRef } from 'react';
 
-import { NeedResults, SearchLine } from '@/components/results-list';
+import { NeedResults, SearchLine, signalOf } from '@/components/results-list';
 import { Questions, useQuestions } from '@/components/story';
 import { Button } from '@/components/ui/button';
-import { useCarePlan } from '@/lib/care-plan-context';
+import { useCarePlan, type Activity } from '@/lib/care-plan-context';
+import { cn } from '@/lib/utils';
 import { mapData } from '@/lib/map-data';
 import { groupsOf, needsInOrder, splitNeeds } from '@/lib/plan';
 import { lastUserIndex, linesOf } from '@/lib/story';
@@ -18,6 +19,54 @@ const CarePlanMap = dynamic(() => import('@/components/map/care-plan-map').then(
   ssr: false,
   loading: () => <div className="size-full bg-[#eef0f2]" aria-hidden="true" />,
 });
+
+/** A step as the trail says it once done: short, past tense. */
+function doneText(step: Activity): string {
+  if (step.kind === 'place') return step.text.replace(/^Looking up (.*)…$/, 'Looked up $1');
+  if (step.kind === 'searching') return step.text.replace(/^Searching for/, 'Searched for');
+  if (step.kind === 'widening') return step.broad ? `Tried ${step.broad}` : 'Searched anywhere';
+  if (step.kind === 'gap') return 'Nothing fits';
+  return step.text;
+}
+
+/**
+ * What the agent is doing and has done this turn, as a row of steps: each one as it
+ * starts, the earlier ones ticked off. The current step is the last, live; "thinking"
+ * steps show only while they are current.
+ */
+function ActivityTrail({ steps, running }: { steps: Activity[]; running: boolean }) {
+  const shown = steps.filter((s, i) => s.kind !== 'thinking' || (running && i === steps.length - 1));
+  if (!shown.length) return null;
+  const current = running ? shown[shown.length - 1] : null;
+  return (
+    <ol aria-label="What the agent did" data-testid="agent-trail" className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
+      {shown.map((step, i) => {
+        const live = step === current;
+        const end = step.kind === 'gap' || step.kind === 'found';
+        return (
+          <li
+            key={`${i}-${step.kind}`}
+            data-testid={live ? 'agent-activity' : undefined}
+            data-kind={step.kind}
+            className={cn(
+              'toast inline-flex items-center gap-1 rounded-full px-2 py-0.5',
+              live ? 'bg-brand/10 font-medium text-brand' : step.kind === 'gap' ? 'bg-amber-50 text-amber-900' : 'text-muted-foreground',
+            )}
+          >
+            {live ? (
+              <Loader2 className="size-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            ) : end ? (
+              step.kind === 'gap' ? <TriangleAlert className="size-3" aria-hidden="true" /> : <Check className="size-3" aria-hidden="true" />
+            ) : (
+              <Check className="size-3 opacity-60" aria-hidden="true" />
+            )}
+            {live ? step.text : doneText(step)}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 function Ghosts() {
   return (
@@ -39,7 +88,7 @@ function Ghosts() {
  * list to choose from. It ends on the next step.
  */
 export function Stage() {
-  const { plan, messages, running, act } = useCarePlan();
+  const { plan, messages, running, act, activity, trail = [] } = useCarePlan();
   const { viewed, view } = useView();
   const questions = useQuestions();
   const own = needsInOrder(splitNeeds(plan).own, plan?.danger ?? false);
@@ -73,6 +122,17 @@ export function Stage() {
   const count = need ? groupsOf(need, plan?.dismissed ?? []).length : 0;
   // The map shows the area too: a list of virtual services still has a place to show.
   const map = need && !queued ? mapData(plan, need.code) : null;
+  // How far the search reaches: live while it widens, then as the last search went.
+  const live = running && activity?.need_code === need?.code ? activity : null;
+  const lastUrl = need?.v2_url ?? '';
+  const signal = need ? signalOf(plan, need.code) : undefined;
+  const wentWide = Boolean(plan?.place && lastUrl && !/[?&](region|coords)=/.test(lastUrl));
+  const scope: 'place' | 'anywhere' = live ? (live.scope ?? 'place') : wentWide ? 'anywhere' : 'place';
+  const broadNow = live
+    ? live.broad ?? null
+    : signal?.kind === 'widened' && (signal.steps ?? []).some((x) => x.startsWith('need:'))
+      ? (signal.steps ?? []).find((x) => x.startsWith('need:'))?.split('→')[1]?.trim() ?? null
+      : null;
   const showMap = Boolean(map && (map.sites.length > 0 || map.area));
 
   return (
@@ -97,6 +157,8 @@ export function Stage() {
         ) : (
           <h2 id="stage-title" className="sr-only">The agent</h2>
         )}
+        {/* What the agent did, step by step: live while it works, kept when it is done. */}
+        {(isActive || !need) && <ActivityTrail steps={trail.filter((s) => !need || !s.need_code || s.need_code === need.code)} running={running} />}
         {narration || isActive || !need ? (
           narration ? (
             <p className="text-sm text-muted-foreground" aria-live="polite" data-testid="narration">{narration.text}</p>
@@ -112,9 +174,17 @@ export function Stage() {
       {need && !waitingPlace && !queued && (
         <div className="flex flex-col gap-3" data-testid="results-active" data-need={need.code}>
           <SearchLine need={need} />
+          {signalOf(plan, need.code)?.kind === 'service_gap' && (
+            <p role="status" data-testid="service-gap" className="flex items-start gap-2 rounded-xl border border-amber-300/70 bg-amber-50/80 px-3 py-2 text-sm text-amber-950">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden="true" />
+              <span>
+                Nothing close fits, even searching wider. <span className="text-amber-800">Flagged as a possible service gap.</span>
+              </span>
+            </p>
+          )}
           {showMap && (
             <section aria-label="Map" data-testid="map-pane" className="glass h-60 overflow-hidden rounded-2xl md:h-80">
-              <CarePlanMap needCode={need?.code} />
+              <CarePlanMap needCode={need?.code} scope={scope} broad={broadNow} />
             </section>
           )}
           {count > 0 ? (

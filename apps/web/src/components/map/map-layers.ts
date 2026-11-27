@@ -229,6 +229,17 @@ export function siteAt(map: MapLibreMap, { x, y }: { x: number; y: number }): st
 }
 
 /** The person's area under the circles: a faint fill and its outline. */
+/**
+ * The person's area, as the search sees it now. `widened`: the search went past it, so the
+ * outline steps back (faint, dashed) and stays only as where they are.
+ */
+export function setAreaWidened(map: MapLibreMap, widened: boolean) {
+  if (!map.getLayer(`${AREA}-line`)) return;
+  map.setPaintProperty(`${AREA}-fill`, 'fill-opacity', widened ? 0.03 : AREA_FILL_OPACITY);
+  map.setPaintProperty(`${AREA}-line`, 'line-opacity', widened ? 0.45 : 0.8);
+  map.setPaintProperty(`${AREA}-line`, 'line-dasharray', widened ? [2, 2] : [1, 0]);
+}
+
 export function setArea(map: MapLibreMap, geometry: GeoJSON.Geometry | null) {
   for (const id of [`${AREA}-fill`, `${AREA}-line`]) if (map.getLayer(id)) map.removeLayer(id);
   if (map.getSource(AREA)) map.removeSource(AREA);

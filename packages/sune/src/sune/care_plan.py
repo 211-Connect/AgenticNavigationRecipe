@@ -138,6 +138,27 @@ class V2Call(BaseModel):
     turn: int = 0
 
 
+class SearchSignal(BaseModel):
+    """A search that needed help, kept for reporting.
+
+    `widened`: nothing covered the need until code loosened the search (the area, then the
+    need). `service_gap`: nothing covered it even then; a sign the data, or the service, is
+    missing in that area.
+    """
+
+    kind: Literal["widened", "service_gap"]
+    need_code: str
+    need_label: str
+    #: The area the person gave, when there was one.
+    place: str | None = None
+    #: What was loosened, in order: "area: 98119 — Seattle, WA → anywhere".
+    steps: list[str] = Field(default_factory=list)
+    query: str | None = None
+    #: The last call made, so the search can be rerun.
+    url: str | None = None
+    turn: int = 0
+
+
 class CarePlan(BaseModel):
     tenant_id: str = ""
     locale: str = "en"
@@ -164,6 +185,8 @@ class CarePlan(BaseModel):
     danger: bool = False
     #: The one word E-BAR-ACCESS adds to queries, picked by the model from its detail.
     access_word: str | None = None
+    #: Searches that were widened, or found a likely service gap. See SearchSignal.
+    signals: list[SearchSignal] = Field(default_factory=list)
 
     def need(self, code: str) -> PlanNeed | None:
         return next((n for n in self.needs if n.code == code), None)

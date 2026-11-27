@@ -1,9 +1,9 @@
 'use client';
 
-import { Check, ChevronLeft, ChevronRight, Code, ExternalLink, MapPin, MonitorSmartphone, Phone, Plus, Search, TriangleAlert, Users, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Code, Expand, ExternalLink, MapPin, MonitorSmartphone, Phone, Plus, Search, TriangleAlert, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import type { PlanNeed } from '@care-plan/ui-types';
+import type { PlanNeed, SearchSignal } from '@care-plan/ui-types';
 
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useCarePlan } from '@/lib/care-plan-context';
@@ -369,10 +369,16 @@ export function NeedResults({ need, more = false }: { need: PlanNeed; more?: boo
 }
 
 /** How V2 was asked, in one quiet line. "API" shows the call itself, so a viewer can run it. */
+/** The latest widening or service-gap signal for a need, if its search needed one. */
+export function signalOf(plan: { signals?: SearchSignal[] } | undefined, code: string): SearchSignal | undefined {
+  return [...(plan?.signals ?? [])].reverse().find((s) => s.need_code === code);
+}
+
 export function SearchLine({ need, count }: { need: PlanNeed; count?: number }) {
   const { plan, calls } = useCarePlan();
   const [api, setApi] = useState(false);
   const facts = searchOf(need, plan, calls);
+  const signal = signalOf(plan, need.code);
   if (!facts.query && !facts.url) return null;
   return (
     <div className="flex flex-col gap-1.5">
@@ -380,6 +386,16 @@ export function SearchLine({ need, count }: { need: PlanNeed; count?: number }) 
         <Search className="size-3.5 shrink-0" aria-hidden="true" />
         {facts.query && <span className="font-medium text-foreground" data-testid="results-query">{facts.query}</span>}
         <span className="before:mr-2 before:content-['·']" title={`Urgency ${facts.urgency}`}>{facts.urgencyLabel}</span>
+        {signal?.kind === 'widened' && (
+          <span
+            className="inline-flex items-center gap-1 text-brand before:mr-1 before:text-muted-foreground before:content-['·']"
+            title={`Found by widening: ${(signal.steps ?? []).join('; ')}`}
+            data-testid="search-widened"
+          >
+            <Expand className="size-3" aria-hidden="true" />
+            Widened
+          </span>
+        )}
         {facts.weak && (
           <span className="inline-flex items-center gap-1 text-amber-800 before:mr-1 before:text-muted-foreground before:content-['·']">
             <TriangleAlert className="size-3" aria-hidden="true" />

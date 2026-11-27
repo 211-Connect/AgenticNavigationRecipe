@@ -201,6 +201,7 @@ export interface CarePlan {
   passed_needs?: string[];
   place?: Place | null;
   place_declined?: boolean;
+  signals?: SearchSignal[];
   stance_direction?: CodeNote | null;
   stance_relationship?: CodeNote | null;
   tenant_id?: string;
@@ -278,6 +279,26 @@ export interface Place {
   } | null;
   label?: string | null;
   region?: string[];
+}
+/**
+ * A search that needed help, kept for reporting.
+ *
+ * `widened`: nothing covered the need until code loosened the search (the area, then the
+ * need). `service_gap`: nothing covered it even then; a sign the data, or the service, is
+ * missing in that area.
+ *
+ * This interface was referenced by `UiContract`'s JSON-Schema
+ * via the `definition` "SearchSignal".
+ */
+export interface SearchSignal {
+  kind: 'widened' | 'service_gap';
+  need_code: string;
+  need_label: string;
+  place?: string | null;
+  query?: string | null;
+  steps?: string[];
+  turn?: number;
+  url?: string | null;
 }
 /**
  * An answer tapped on a question. Held on the page during a run, then sent as input.

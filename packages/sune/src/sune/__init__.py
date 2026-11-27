@@ -1,6 +1,6 @@
 """SUNE v1 for agents: the pinned vocabulary, the needs tool schema and the care plan model."""
 
-from .care_plan import CarePlan, CaseNote, CodeNote, IntentEcho, Place, PlanNeed, Resource, V2Call
+from .care_plan import CarePlan, CaseNote, CodeNote, IntentEcho, Place, PlanNeed, SearchSignal, Resource, V2Call
 from .place_needs import PLACE_NEEDS, needs_place, place_kind
 from .query_words import build_query, leaks_case_note, words_for
 from .tool_schema import (
@@ -32,6 +32,7 @@ from .vocabulary import (
 )
 
 __all__ = [
+    "SearchSignal",
     "CASE_TOOL_NAME", "SENSITIVE_CODES", "TOOL_NAME", "UNKNOWN_NEED", "URGENCY_CODES", "CarePlan",
     "CarePlanUpdate", "CaseNote", "CodeDetail", "CodeNote", "GroupQuery", "IntentEcho",
     "NeedUpdate", "PLACE_NEEDS", "Place", "PlaceUpdate", "PlanNeed", "Resource", "Urgency", "V2Call",
