@@ -1357,6 +1357,11 @@ def build_graph(
             cards, dropped = await _present(plan, args.service_ids, found, v2_calls, config, args.nearby_ids, args.lead, turn)
             page += cards
             page.append(await _say(_safe_message(args.message, FALLBACK_MESSAGE), config))
+            if place_gate(plan) and plan.focus not in place_asked:
+                # The model presented without trying a search (it asked a follow-up instead),
+                # so the place gate never fired: ask where now, or nobody ever does.
+                page += await _ask_place(plan, config)
+                place_asked.append(plan.focus or "")
             presented = True
             results[call["id"]] = "presented" + (f"; not from a search, so not shown: {dropped}" if dropped else "")
 

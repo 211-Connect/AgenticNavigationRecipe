@@ -176,6 +176,22 @@ async def test_search_without_a_place_never_asks_again():
     assert len(s.tool_calls("ask_place")) == 1  # the first one only
 
 
+async def test_a_plan_presented_without_a_search_still_asks_where():
+    # Seen live (LangSmith, 2026-11-27): on "Where is the WIC office?" the model asked a
+    # follow-up and presented with no search, so the place was never asked for.
+    model = script(WIC, [WIC_CASE, call("ask_followups", program=(
+        'root = FollowUps([q1], w)\nq1 = Question("Who is the WIC help for?", [c1, c2], false)\n'
+        'c1 = Choice("Me", "me")\nc2 = Choice("My child", "child")\nw = OwnWords()')),
+        call("present_plan", message="I can find the closest WIC office.")])
+    s = Session(model)
+    await s.say(WIC)
+    assert s.calls("search") == []
+    (asked,) = s.tool_calls("ask_place")
+    assert asked["args"]["need_code"] == "N-FOD-02"
+    # Asked once: the next turn's place gate does not ask again.
+    assert "N-FOD-02" in (await s.state())["place_asked"]
+
+
 async def test_a_new_need_said_later_becomes_the_active_one():
     s = Session()
     await s.say(user_text("veteran"))
