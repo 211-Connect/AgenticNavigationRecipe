@@ -81,9 +81,9 @@ const subscribeSkip = (f: () => void) => {
 };
 
 /**
- * The agent's open questions, one at a time. The place comes first: nothing is searched
- * without it. Follow-ups wait behind it, and stay until they are answered or skipped:
- * saying more does not take them away.
+ * The agent's open questions. A clarifying follow-up shows above the place card: its answer
+ * can change the need (and whether it needs a place), and the agent's message points at it.
+ * Follow-ups stay until they are answered or skipped: saying more does not take them away.
  */
 export function useQuestions() {
   const { messages, plan, hold } = useCarePlan();
@@ -107,7 +107,8 @@ export function useQuestions() {
   // look at next.
   const refine = unanswered(open(latestCard(cards, 'show_followups', (c) => c.args.purpose === 'refine' && c.args.need_code === plan?.focus)));
   const explore = unanswered(open(latestCard(cards, 'show_followups', (c) => c.args.purpose === 'explore')));
-  return { place, followups: place ? undefined : followups, refine, explore, dismiss: skip };
+  // Both can be open: a clarifying question (its answer can change the need) above the place.
+  return { place, followups, refine, explore, dismiss: skip };
 }
 
 export function Questions() {

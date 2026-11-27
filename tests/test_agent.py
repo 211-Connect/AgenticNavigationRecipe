@@ -411,6 +411,21 @@ async def test_in_danger_the_area_is_offered_after_the_hotlines_never_waited_for
     assert names.index("show_resources") < names.index("ask_place")
 
 
+async def test_a_clarifying_question_and_the_place_are_both_drawn_the_question_first():
+    # Seen on the page (2026-11-27): "food" drew "What kind of food help?" and the place card,
+    # and the page showed only the place. Both are drawn; the page shows both (story.tsx).
+    words = user_text("vague")
+    kind = ('root = FollowUps([q1], w)\nq1 = Question("What kind of food help do you need?", [c1, c2], false)\n'
+            'c1 = Choice("Groceries this week", "groceries")\nc2 = Choice("Food stamps", "snap")\nw = OwnWords()')
+    model = script(words, [call("update_case", needs=[{"code": "N-FOD-01", "urgency": "U-X"}]),
+                           call("ask_followups", program=kind)],
+                   [call("present_plan", message="Tap the answer above so I can find the right food help.")])
+    s = Session(model)
+    await s.say(words)
+    names = [c["name"] for c in s.tool_calls() if c["name"] in ("show_followups", "ask_place")]
+    assert names == ["show_followups", "ask_place"]
+
+
 async def test_a_new_need_said_later_becomes_the_active_one():
     s = Session()
     await s.say(user_text("veteran"))
