@@ -155,3 +155,60 @@ async def test_the_agent_stays_out_of_the_stream_and_the_ack_streams(wire):
     assert "sk-or-test" not in json.dumps(events, default=str)
     roles = [m.role for m in wire.messages]
     assert roles[-1] == "assistant"
+
+
+async def test_a_slow_step_is_tried_again_on_the_next_provider():
+    # Seen live (LangSmith, 2026-11-27): single agent steps of 18 and 31 s on one provider.
+    import asyncio
+
+    from langchain_core.messages import HumanMessage
+
+    from care_plan_api.models import AgentStep
+
+    seen: list[dict] = []
+
+    async def slow_then_fast(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append(body)
+        if len(seen) == 1:
+            await asyncio.sleep(5)  # the first provider hangs; the step must not wait for it
+        return openrouter(request)
+
+    openrouter.requests = []
+    settings = Settings(_env_file=None, openrouter_api_key="sk-or-test", openrouter_model="test/model",
+                        openrouter_providers="anthropic, amazon-bedrock", model_step_timeout_s=0.2)
+    model = OpenRouterModel(settings, http_client=httpx.AsyncClient(transport=httpx.MockTransport(slow_then_fast)))
+    step = AgentStep(messages=[HumanMessage("Where is the WIC office?")], last_text="Where is the WIC office?")
+    message = await asyncio.wait_for(
+        model.agent_step(step, {"configurable": {"thread_id": "t-1"}}), timeout=3)
+    assert [c["name"] for c in message.tool_calls] == ["update_case", "search_v2"]
+    first, second = seen
+    # The first try is the usual one: sticky to the conversation's provider, its cache warm.
+    assert first["session_id"] == "t-1" and "order" not in first["provider"]
+    # The retry names one provider and no session, keeping the privacy and latency preferences.
+    assert second["provider"] == {**PROVIDER, "order": ["anthropic"], "allow_fallbacks": False}
+    assert "session_id" not in second
+
+
+async def test_with_no_providers_listed_a_slow_step_is_retried_on_the_fastest():
+    import asyncio
+
+    from langchain_core.messages import HumanMessage
+
+    from care_plan_api.models import AgentStep
+
+    seen: list[dict] = []
+
+    async def slow_then_fast(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        if len(seen) == 1:
+            await asyncio.sleep(5)
+        return openrouter(request)
+
+    openrouter.requests = []
+    settings = Settings(_env_file=None, openrouter_api_key="sk-or-test", openrouter_model="test/model",
+                        model_step_timeout_s=0.2)
+    model = OpenRouterModel(settings, http_client=httpx.AsyncClient(transport=httpx.MockTransport(slow_then_fast)))
+    step = AgentStep(messages=[HumanMessage("hi")], last_text="hi")
+    await asyncio.wait_for(model.agent_step(step, {"configurable": {"thread_id": "t-2"}}), timeout=3)
+    assert seen[1]["provider"] == {**PROVIDER, "sort": "latency"} and "session_id" not in seen[1]

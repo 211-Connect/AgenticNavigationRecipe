@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     openrouter_model: str = "anthropic/claude-sonnet-5.5"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    #: Providers to try, in order, when an agent step is slow ("anthropic,amazon-bedrock"):
+    #: OpenRouter's provider slugs or endpoint tags. Empty: retry once on the fastest.
+    openrouter_providers: str = ""
+    #: Seconds one agent step may take before it is tried again elsewhere. The last try has
+    #: no limit, so a turn always gets an answer.
+    model_step_timeout_s: float = 15.0
 
     #: Scripted model and recorded V2 answers: the whole demo with no keys.
     demo_offline: bool = False

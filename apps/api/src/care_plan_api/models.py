@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import uuid
 from pathlib import Path
 from typing import Any, Protocol
@@ -26,10 +27,15 @@ from .agent_tools import agent_tools
 from .prompts import ACK_MAX_TOKENS, ACK_PROMPT, AGENT_PROMPT
 from .settings import Settings
 
+log = logging.getLogger(__name__)
+
 
 #: Ask for providers that answer fast. A preference, not a filter: a busy hour never fails a
 #: call. Seconds, at the 90th percentile of the provider's last 5 minutes.
 PREFERRED_MAX_LATENCY = {"p90": 2.5}
+
+#: At most this many listed providers are tried after a slow first try.
+MAX_PROVIDER_RETRIES = 2
 
 #: OpenRouter's automatic prompt caching (5 minutes by default).
 CACHE_CONTROL = {"type": "ephemeral"}
@@ -92,6 +98,8 @@ class OpenRouterModel:
         )
         self._acker = ChatOpenAI(temperature=0.3, streaming=True, **common)
         self._system = AGENT_PROMPT.format(catalogue=catalogue_text())
+        self._providers = [p.strip() for p in settings.openrouter_providers.split(",") if p.strip()]
+        self._timeout = settings.model_step_timeout_s
 
     @staticmethod
     def _body(config: RunnableConfig) -> dict[str, Any]:
@@ -125,10 +133,33 @@ class OpenRouterModel:
         )
         return AIMessage(content=str(message.content), id=message.id)
 
+    def _attempts(self, config: RunnableConfig) -> list[dict[str, Any]]:
+        """The bodies one agent step tries, in order. First the usual call, sticky to the
+        conversation's provider (its prompt cache is warm there). Then, when that is slow, each
+        listed provider by name, or else OpenRouter's fastest. A retry drops session_id: the
+        sticky provider is the one that was slow."""
+        first = self._body(config)
+        loose = {k: v for k, v in first.items() if k != "session_id"}
+        retries = [
+            {**loose, "provider": {**first["provider"], "order": [p], "allow_fallbacks": False}}
+            for p in self._providers[:MAX_PROVIDER_RETRIES]
+        ] or [{**loose, "provider": {**first["provider"], "sort": "latency"}}]
+        return [first, *retries]
+
     async def agent_step(self, step: AgentStep, config: RunnableConfig) -> AIMessage:
-        message = await self._agent.bind(extra_body=self._body(config)).ainvoke(
-            [SystemMessage(self._system), *step.messages], config=_quiet(config)
-        )
+        messages = [SystemMessage(self._system), *step.messages]
+        attempts = self._attempts(config)
+        for i, body in enumerate(attempts):
+            call = self._agent.bind(extra_body=body).ainvoke(messages, config=_quiet(config))
+            if i == len(attempts) - 1:
+                message = await call  # the last try waits as long as it takes
+                break
+            try:
+                message = await asyncio.wait_for(call, self._timeout)
+                break
+            except Exception as error:  # noqa: BLE001 - slow or failed: the next provider
+                log.warning("agent step try %d failed (%s); trying %s", i + 1,
+                            type(error).__name__, attempts[i + 1]["provider"])
         return AIMessage(content=str(message.content or ""), tool_calls=getattr(message, "tool_calls", None) or [])
 
 
