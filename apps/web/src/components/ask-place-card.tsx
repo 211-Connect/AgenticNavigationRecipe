@@ -17,6 +17,7 @@ import { useCarePlan } from '@/lib/care-plan-context';
  * - "Search without a place" is a card action: the agent searches with none, and never
  *   asks again.
  * - A county or a ZIP code is asked for first; a street address only if the person offers it.
+ * - `optional` (in danger): offered after the hotlines and the list, which never wait for it.
  */
 export function AskPlaceCard({ args }: { args: Partial<AskPlaceArgs> }) {
   const { plan, send, act, running, calls } = useCarePlan();
@@ -67,6 +68,7 @@ export function AskPlaceCard({ args }: { args: Partial<AskPlaceArgs> }) {
           <h3 id={`ask-place-${args.need_code}`} className="text-base font-semibold">
             {args.stem}
           </h3>
+          {args.optional && args.note && <p className="text-sm text-muted-foreground">{args.note}</p>}
           {missed && (
             <p className="text-sm" role="status" data-testid="ask-place-missed">
               {lookupFound ? 'Which one? Pick it below, or type a ZIP code.' : 'Not found. Try a ZIP code.'}
@@ -111,7 +113,7 @@ export function AskPlaceCard({ args }: { args: Partial<AskPlaceArgs> }) {
           data-testid="skip-place"
           onClick={() => act({ type: 'skip_place', resource_id: '', need_code: args.need_code })}
         >
-          Search without a place
+          {args.optional ? 'Keep this list' : 'Search without a place'}
         </Button>
       )}
     </section>

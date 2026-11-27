@@ -343,7 +343,12 @@ test('the emergency question is a card at once, and a popup once the agent agree
   await danger.getByRole('button', { name: 'Continue to results' }).click();
   await expect(page.getByTestId('emergency').first()).toContainText('Call 988');
   await expect(page.getByTestId('result').first()).toBeVisible();
-  await expect(page.getByTestId('ask-place')).toHaveCount(0);
+  // The list never waited for a place. Now the place is offered, to find what is closest.
+  const offer = page.getByTestId('ask-place');
+  await expect(offer).toContainText('Want places closest to you?');
+  await expect(offer).toContainText('The numbers above are open now.');
+  await expect(offer.getByTestId('skip-place')).toHaveText('Keep this list');
+  await expect(page.getByTestId('result').first()).toBeVisible();
   // One safety question, answered once.
   await expect(page.getByTestId('emergency-popup')).toHaveCount(0);
   const plan = await openPlan(page);

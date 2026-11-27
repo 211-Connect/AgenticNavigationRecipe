@@ -108,7 +108,8 @@ async def test_an_answer_is_a_held_tap_sent_as_the_next_runs_input():
 
     tapped = await wire.run(state={"taps": [{"kind": "emergency", "question_id": question["id"], "picked": ["U-0"]}]})
     names = [e["tool_call_name"] for e in tapped if e["type"] == "TOOL_CALL_START"]
-    assert names == ["show_emergency", "show_resources"]
+    # The hotlines, the refreshed list, then (in danger) the offer to look closer.
+    assert names == ["show_emergency", "show_resources", "ask_place"]
     assert wire.state["care_plan"]["danger"] is True and wire.state["taps"] == []
     assert wire.model.acks == 1  # a tap is not a message
 

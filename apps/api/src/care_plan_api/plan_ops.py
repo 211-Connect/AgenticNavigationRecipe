@@ -459,6 +459,50 @@ def states_of_hits(hits: list[Hit], share: float = 0.2, minimum: int = 5) -> tup
     return tuple(s for s, n in sorted(counts.items(), key=lambda kv: -kv[1]) if n / total >= share)
 
 
+def _in_ring(ring: list[Any], x: float, y: float) -> bool:
+    """Ray casting: is (x, y) inside the closed ring of [lng, lat] points?"""
+    inside = False
+    pts = [p for p in ring if isinstance(p, (list, tuple)) and len(p) >= 2]
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]):
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / ((y2 - y1) or 1e-12) + x1:
+            inside = not inside
+    return inside
+
+
+def area_contains(geometry: dict[str, Any] | None, point: tuple[float, float] | None) -> bool | None:
+    """Whether a service area (GeoJSON Polygon or MultiPolygon) holds the point (lng, lat).
+    None when either is missing, or the shape is not one of those."""
+    if not geometry or point is None:
+        return None
+    coords = geometry.get("coordinates") or []
+    kind = geometry.get("type")
+    polygons = [coords] if kind == "Polygon" else coords if kind == "MultiPolygon" else None
+    if polygons is None:
+        return None
+    x, y = point
+    return any(
+        poly and _in_ring(poly[0], x, y) and not any(_in_ring(hole, x, y) for hole in poly[1:])
+        for poly in polygons
+    )
+
+
+def rank_by_area(order: list[str], pool: dict[str, Resource], areas: dict[str, Any],
+                 centre: tuple[float, float] | None) -> list[str]:
+    """A list in the agent's order, except that a service with no pin whose service area is
+    known not to cover the person's area moves to the end. Marks each with `serves_area` (True,
+    False, or None when not known). A pinned service has a distance instead. No place: as is."""
+    if centre is None:
+        return list(order)
+    keep: list[str] = []
+    last: list[str] = []
+    for rid in order:
+        resource = pool.get(rid)
+        if resource is not None:
+            resource.serves_area = None if resource.coords else area_contains(areas.get(detail_key(resource)), centre)
+        (last if resource is not None and resource.serves_area is False else keep).append(rid)
+    return keep + last
+
+
 def detail_key(resource: Resource) -> str:
     """The id the resource endpoints know a service by."""
     return resource.service_at_location_id or resource.id

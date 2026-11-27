@@ -148,6 +148,9 @@ class Resource(BaseModel):
     found_by: Literal["area", "need"] | None = None
     #: Opens Google Maps directions. Built by the agent; it never goes back through it.
     directions_url: str | None = None
+    #: For a service with no pin, once the person's area is known: whether its service area
+    #: covers that area (None: not known). A pinned service has a distance instead.
+    serves_area: bool | None = None
     #: The full record, fetched once the agent lists the service. None until then, or when
     #: the fetch failed: the card then shows what the search sent.
     details: ResourceDetails | None = None

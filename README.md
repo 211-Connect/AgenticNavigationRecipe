@@ -113,6 +113,12 @@ lines, rent and utility programs) needs no place.
   two could fit. A ZIP code on its own is set at once. "Search without a place"
   (`skip_place`) searches anyway, and code never asks again.
 - No wait in danger: once the person is in danger, safety help is searched with no place.
+  After the hotlines and that list, code offers the place ("Want places closest to you?"),
+  once; "Keep this list" declines it. Given, the agent searches again near them.
+- Many safety services keep their address private: no pin, but a service area. Once the area
+  is known, code checks each one's service-area outline (from the record) against it: those
+  that serve it read "Serves your area", and one known not to moves to the end of the list,
+  marked "Outside your area". The outlines stay on the server; only the answer is shared.
 - The lookup favours the tenant's states: `V2_HOME_STATES`, or else the states the tenant's own
   services are in, learned with one search per server start (`tenant_states` in "V2 calls").
   A favour, not a filter, since people cross state lines: "King County" means WA for a WA tenant.

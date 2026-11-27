@@ -14,7 +14,6 @@ from __future__ import annotations
 from typing import Literal
 
 from pydantic import BaseModel, Field
-
 from sune import CarePlan, Resource, V2Call
 
 SHOW_RESOURCES = "show_resources"
@@ -76,6 +75,8 @@ class AskPlaceArgs(BaseModel):
     kind: Literal["visit", "comes_to_you"] = "visit"
     stem: str
     note: str
+    #: In danger: offered after the hotlines and the list, which never waited for it.
+    optional: bool = False
 
 
 class FollowUpChoice(BaseModel):

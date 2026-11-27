@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, urlsplit
 import pytest
 from care_plan_api.graph import FALLBACK_MESSAGE, SEARCH_LIMIT, STEP_LIMIT
 from care_plan_api.models import CANNED_ACK
-from care_plan_api.plan_ops import sune_map
+from care_plan_api.plan_ops import area_contains, rank_by_area, sune_map
 
 from .support import NO_PLACE, SCENARIOS, CountingModel, Session, call, script, user_text
 
@@ -369,6 +369,46 @@ async def test_yes_i_am_in_danger_searches_with_u0_and_shows_v2s_hotlines_in_cod
 async def test_the_hotline_card_is_drawn_once_when_the_agent_searches_too():
     s = await play("unsafe")  # its tap turn searches with U-0 itself
     assert len(s.tool_calls("show_emergency")) == 1
+
+
+KING_AREA = {"type": "Polygon", "coordinates": [[[-122.6, 47.1], [-121.0, 47.1], [-121.0, 47.8], [-122.6, 47.8], [-122.6, 47.1]]]}
+KITSAP_AREA = {"type": "MultiPolygon", "coordinates": [[[[-123.0, 47.4], [-122.5, 47.4], [-122.5, 47.9], [-123.0, 47.9], [-123.0, 47.4]]]]}
+SEATTLE_POINT = (-122.33, 47.61)
+
+
+def test_a_point_is_in_a_service_area_or_not():
+    assert area_contains(KING_AREA, SEATTLE_POINT) is True
+    assert area_contains(KITSAP_AREA, SEATTLE_POINT) is False
+    assert area_contains(None, SEATTLE_POINT) is None  # no area on the record: not known
+
+
+def test_services_without_a_pin_that_do_not_serve_the_area_go_last():
+    from sune import Resource
+
+    pool = {
+        "a": Resource(id="a", name="Kitsap only", virtual=True),
+        "b": Resource(id="b", name="King and Pierce", virtual=True),
+        "c": Resource(id="c", name="A shelter with a pin", coords=(-122.3, 47.6)),
+        "d": Resource(id="d", name="No area on record", virtual=True),
+    }
+    areas = {"a": KITSAP_AREA, "b": KING_AREA}
+    order = rank_by_area(["a", "b", "c", "d"], pool, areas, SEATTLE_POINT)
+    # The agent's order stays, except that one known not to serve the area moves to the end.
+    assert order == ["b", "c", "d", "a"]
+    assert (pool["a"].serves_area, pool["b"].serves_area, pool["c"].serves_area, pool["d"].serves_area) == (
+        False, True, None, None)
+    # With no place yet, nothing moves and nothing is said.
+    assert rank_by_area(["a", "b"], pool, areas, None) == ["a", "b"]
+
+
+async def test_in_danger_the_area_is_offered_after_the_hotlines_never_waited_for():
+    s = await play("unsafe")
+    offers = [c["args"] for c in s.tool_calls("ask_place") if c["args"].get("optional")]
+    assert len(offers) == 1
+    assert "closest" in offers[0]["stem"].lower()
+    # Results were never held back for it.
+    names = [c["name"] for c in s.tool_calls()]
+    assert names.index("show_resources") < names.index("ask_place")
 
 
 async def test_a_new_need_said_later_becomes_the_active_one():

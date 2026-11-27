@@ -22,6 +22,13 @@ describe('reasonsOf', () => {
     expect(reasonsOf(r, home, [home]).map((x) => x.label)).toEqual(['Virtual', 'Ages 60+']);
   });
 
+  it('says whether a service with no pin serves the area, once code checked its outline', () => {
+    const inside: Resource = { id: 'd', name: 'D', virtual: true, serves_area: true };
+    const outside: Resource = { id: 'e', name: 'E', virtual: true, serves_area: false };
+    expect(reasonsOf(inside, home, [home]).map((x) => x.label)).toEqual(['Virtual', 'Serves your area']);
+    expect(reasonsOf(outside, home, [home]).map((x) => x.label)).toEqual(['Virtual', 'Outside your area']);
+  });
+
   it('claims nothing V2 did not send', () => {
     expect(reasonsOf({ id: 'c', name: 'C' }, home, [home])).toEqual([]);
   });

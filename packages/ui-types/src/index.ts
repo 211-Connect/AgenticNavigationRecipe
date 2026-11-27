@@ -79,6 +79,7 @@ export interface AskPlaceArgs {
   need_code: string;
   need_label: string;
   note: string;
+  optional?: boolean;
   stem: string;
 }
 /**
@@ -169,6 +170,7 @@ export interface Resource {
   organization?: string | null;
   phone?: string | null;
   schedule?: string | null;
+  serves_area?: boolean | null;
   service_at_location_id?: string | null;
   service_key?: string | null;
   virtual?: boolean;

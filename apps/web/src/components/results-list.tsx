@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, ChevronLeft, ChevronRight, Code, Expand, ExternalLink, FileText, MapPin, MonitorSmartphone, Phone, Plus, Search, TriangleAlert, Users, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Code, Expand, ExternalLink, FileText, MapPin, MapPinned, MonitorSmartphone, Phone, Plus, Search, TriangleAlert, Users, X } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 
 import type { PlanNeed, Resource, SearchSignal } from '@care-plan/ui-types';
@@ -43,6 +43,7 @@ const REASON_ICON: Record<Reason['kind'], React.ReactNode> = {
   also: <Plus className="size-3" aria-hidden="true" />,
   distance: <MapPin className="size-3" aria-hidden="true" />,
   virtual: <MonitorSmartphone className="size-3" aria-hidden="true" />,
+  area: <MapPinned className="size-3" aria-hidden="true" />,
   ages: <Users className="size-3" aria-hidden="true" />,
 };
 

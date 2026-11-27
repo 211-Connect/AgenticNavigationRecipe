@@ -65,6 +65,11 @@
           "title": "Note",
           "type": "string"
         },
+        "optional": {
+          "default": false,
+          "title": "Optional",
+          "type": "boolean"
+        },
         "stem": {
           "title": "Stem",
           "type": "string"
@@ -939,6 +944,18 @@
           ],
           "default": null,
           "title": "Schedule"
+        },
+        "serves_area": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Serves Area"
         },
         "service_at_location_id": {
           "anyOf": [

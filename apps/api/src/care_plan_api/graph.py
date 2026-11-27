@@ -48,7 +48,6 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from pydantic import ValidationError
-
 from sune import (
     CASE_TOOL_NAME,
     UNKNOWN_NEED,
@@ -73,19 +72,19 @@ from v2_client import (
     Answer,
     Question,
     RegionSummary,
-    is_region_id,
-    region_url,
-    regions_url,
-    split_state,
-    zip_of,
     SearchParams,
     V2Client,
     V2Error,
     emergency_question_of,
     hotlines_of,
+    is_region_id,
     placement_of,
+    region_url,
+    regions_url,
+    split_state,
     total_of,
     visible_options,
+    zip_of,
 )
 
 from .agent_tools import (
@@ -123,25 +122,26 @@ from .geocode import Geocoder, looks_like_address, parse_point_id
 from .models import AgentStep, PlanModel
 from .openui import resource_carousel
 from .plan_ops import (
+    GENERAL_NEEDS,
+    SHOW_MORE,
     advance,
     apply_action,
     apply_answer,
     apply_update,
     attach_details,
-    details_from_record,
-    missing_details,
-    plan_settled,
-    states_of_hits,
-    sune_map,
-    GENERAL_NEEDS,
-    SHOW_MORE,
     broader_need,
     covers,
+    details_from_record,
     file_results,
+    missing_details,
     params_from_url,
     place_gate,
+    plan_settled,
+    rank_by_area,
     record_signal,
     refocus,
+    states_of_hits,
+    sune_map,
     switch_focus,
 )
 from .prompts import AGENT_NOTES
@@ -164,6 +164,14 @@ TENANT_PROBE_QUERY = "help"
 TENANT_PROBE_LIMIT = 50
 #: Refining questions per need, offered once, after its list.
 REFINE_LIMIT = 3
+#: In danger the list never waits for a place; once the hotlines and the list are up, the
+#: place is offered, once a conversation (`place_asked` holds this key).
+DANGER_OFFER = "danger"
+DANGER_PLACE = (
+    "Want places closest to you?",
+    ("The numbers above are open now. Your county, ZIP code or city finds shelters and help "
+     "near you; many keep their address private but serve an area."),
+)
 #: The most services one need's list holds.
 MAX_SHOWN = 10
 
@@ -353,6 +361,9 @@ def build_graph(
     configured_states = tuple(s.strip().upper() for s in settings.v2_home_states.split(",") if s.strip())
     #: What the probe learned, once per process: the tenant's data does not change per person.
     learned_states: list[tuple[str, ...]] = []
+    #: Service areas of the records fetched, by record id: kept here, not in the shared state
+    #: (an outline is large), to tell whether a service with no pin covers the person's area.
+    areas: dict[str, Any] = {}
 
     async def _home_states(calls: list[dict[str, Any]], turn: int) -> tuple[str, ...]:
         """The states the place lookup favours: V2_HOME_STATES, else the states the tenant's
@@ -524,12 +535,12 @@ def build_graph(
                     states.add(match.group(1))
         return states
 
-    async def _ask_place(plan: CarePlan, config: RunnableConfig) -> list[AnyMessage]:
+    async def _ask_place(plan: CarePlan, config: RunnableConfig, optional: bool = False) -> list[AnyMessage]:
         need = plan.active_need
         if need is None:
             return []
-        stem, note = _place_note(place_kind(need.code), need.label)
-        args = AskPlaceArgs(need_code=need.code, need_label=need.label,
+        stem, note = DANGER_PLACE if optional else _place_note(place_kind(need.code), need.label)
+        args = AskPlaceArgs(need_code=need.code, need_label=need.label, optional=optional,
                             kind=place_kind(need.code) or "visit", stem=stem, note=note)
         return await _draw(ASK_PLACE, args.model_dump(), config)
 
@@ -709,6 +720,10 @@ def build_graph(
             batch = await v2.resources(keys)
         except V2Error as error:
             return V2Call(url=error.url, purpose="resource_details", status=error.status, turn=turn)
+        for key, record in batch.data.items():
+            area = record.model_dump().get("serviceArea")
+            if isinstance(area, dict) and area.get("coordinates"):
+                areas[key] = {"type": area.get("type"), "coordinates": area["coordinates"]}
         page = settings.resource_page_url
         details = {
             key: details_from_record(record, page.replace("{id}", key) if page else None)
@@ -1020,6 +1035,9 @@ def build_graph(
             lines.append("The person tapped Next need: start the active need now.")
         elif state.get("trigger") == "skip_place":
             lines.append("The person chose to search without a place: search the active need now.")
+        if plan.danger and plan.place and DANGER_OFFER in (state.get("place_asked") or []):
+            lines.append("The person gave their area after the hotlines: search the active need again "
+                         "near them.")
         if plan.danger:
             lines.append("The person is in danger right now. Code sends urgency U-0 on every "
                          "search and shows the hotlines; on their tap it already searched the safety "
@@ -1133,6 +1151,9 @@ def build_graph(
             if fetched is not None:
                 calls.append(fetched)
             by_id = {c.id: c for c in need.candidates}
+            centre = _centre(plan)
+            order, near = rank_by_area(order, by_id, areas, centre), rank_by_area(near, by_id, areas, centre)
+            need.shown, need.nearby = order, near
             resources = [by_id[i] for i in [*order, *near]]
             call = next((c for c in reversed(calls) if c.url == need.v2_url), None)
             total = call.total if call else None
@@ -1201,6 +1222,7 @@ def build_graph(
                         "covers": c.matched_needs, "about": (c.description or "")[:160],
                         **({"virtual": True} if c.virtual else {}),
                         **({"found": c.found_by} if c.found_by else {}),
+                        **({"serves_area": c.serves_area} if c.serves_area is not None else {}),
                         "_locations": [{"id": c.id, "place": place, "miles": c.distance_miles}],
                     }
                 else:
@@ -1499,6 +1521,10 @@ def build_graph(
                 # so the place gate never fired: ask where now, or nobody ever does.
                 page += await _ask_place(plan, config)
                 place_asked.append(plan.focus or "")
+            elif plan.danger and plan.place is None and not plan.place_declined and DANGER_OFFER not in place_asked:
+                # In danger: the list came first. Now offer the place, to find what is closest.
+                page += await _ask_place(plan, config, optional=True)
+                place_asked.append(DANGER_OFFER)
             refined = ""
             exploring = state.get("trigger") == "plan_done"
             listed = focus and (focus.shown or focus.nearby) and focus.code not in refine_offered
