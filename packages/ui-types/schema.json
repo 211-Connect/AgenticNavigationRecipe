@@ -171,6 +171,11 @@
           "title": "Place Declined",
           "type": "boolean"
         },
+        "ready": {
+          "default": false,
+          "title": "Ready",
+          "type": "boolean"
+        },
         "retired": {
           "items": {
             "type": "string"
@@ -377,7 +382,8 @@
           "default": "clarify",
           "enum": [
             "clarify",
-            "refine"
+            "refine",
+            "explore"
           ],
           "title": "Purpose",
           "type": "string"
@@ -1553,7 +1559,8 @@
           "default": "clarify",
           "enum": [
             "clarify",
-            "refine"
+            "refine",
+            "explore"
           ],
           "title": "Purpose",
           "type": "string"

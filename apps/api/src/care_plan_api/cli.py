@@ -120,6 +120,8 @@ async def _converse(args: argparse.Namespace, graph, scenarios: dict[str, Any]) 
     seen: set[str] = set()
     if args.scenario:
         for turn in scenarios[args.scenario]["turns"]:
+            if "plan_done" in turn:
+                continue  # code starts it, after the add that covers every need
             if "next" in turn or "skip_place" in turn:
                 kind = "next_need" if "next" in turn else "skip_place"
                 print(f"\n  you tap> {'Next need' if kind == 'next_need' else 'Search without a place'}")

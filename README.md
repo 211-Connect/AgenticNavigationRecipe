@@ -177,6 +177,14 @@ page offers them in a corner card: "We may be able to find better help."
   a time) unless it is for today.
 - Offered once per need, never while the person is in danger. Checked like every follow-up
   (one `_followups` path): no safety, place or identity questions, nothing asked twice.
+- A narrowing answer can change the kind of help: "food bank" for a grandfather over 70 who
+  cannot get out, every week, becomes home-delivered meals (the need is corrected with
+  `replaces` and searched again).
+- A question with no choices (`Question("…", [], false)`) is answered in the person's own words.
+- **When the plan is done** (every need has a service in it, or the person moved past it), code
+  starts one more turn: the agent closes, the corner says "Your care plan is ready." with a
+  **Make my PDF** button, and asks 1 or 2 questions about longer-term help (`explore`): a yes adds
+  that need. Once a conversation; `care_plan.ready` records it.
 - The agent's clarifying questions (before or while it searches) are unchanged. V2's own
   question is only the safety check (`ask_emergency`).
 

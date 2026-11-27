@@ -85,7 +85,8 @@ class FollowUpChoice(BaseModel):
 
 #: `clarify`: asked now, because the search needs the answer. `refine`: offered after a list,
 #: in the "We may be able to find better help" card, to narrow the need or find others.
-FollowUpPurpose = Literal["clarify", "refine"]
+#: `explore`: once the plan covers every need, longer-term help to look at next.
+FollowUpPurpose = Literal["clarify", "refine", "explore"]
 
 
 class FollowUpQuestion(BaseModel):

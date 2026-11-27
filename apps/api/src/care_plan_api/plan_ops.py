@@ -68,6 +68,13 @@ def broader_need(code: str) -> str | None:
     return parent if parent != code else None
 
 
+def plan_settled(plan: CarePlan) -> bool:
+    """Every need the person told us about has a service in their plan, or they moved past it,
+    and the plan holds at least one: the moment to close, offer the PDF and look further."""
+    own = [n for n in plan.needs if n.origin in SENDABLE and n.code != UNKNOWN_NEED]
+    return bool(own) and any(n.resources for n in own) and all(n.resources or n.status == "done" for n in own)
+
+
 def sune_map(code: str) -> dict[str, list[str]]:
     """Where a need sits in SUNE, for broadening: the other needs of its tier-1 category (next
     door), and more general help (the category, then the general help a widened search uses).

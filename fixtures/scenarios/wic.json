@@ -111,6 +111,21 @@
           }
         ]
       ]
+    },
+    {
+      "plan_done": "N-FOD-02",
+      "steps": [
+        [
+          {
+            "name": "present_plan",
+            "args": {
+              "message": "Your plan is ready. The page can make it a PDF for you.",
+              "service_ids": [],
+              "refine": "root = FollowUps([q1, q2], w)\nq1 = Question(\"After WIC, would help paying for groceries every month help too?\", [c1, c2], false)\nc1 = Choice(\"Yes, money for food\", \"N-FOD-01\")\nc2 = Choice(\"No, thank you\", \"none\")\nq2 = Question(\"Is there anything else you are worried about for later?\", [], false)\nw = OwnWords()"
+            }
+          }
+        ]
+      ]
     }
   ]
 }

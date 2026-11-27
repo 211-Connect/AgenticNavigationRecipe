@@ -10,9 +10,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { URGENCY_LABELS, planAsText, splitNeeds, urgencyTone } from '@/lib/plan';
 import { useCarePlan } from '@/lib/use-care-plan';
 import { cn } from '@/lib/utils';
-import { downloadPlanPdf } from '@/lib/download-plan-pdf';
-import { linesOf } from '@/lib/story';
-import { shortSession } from '@/components/handoff';
+import { usePlanPdf, usePlanShare } from '@/lib/use-plan-pdf';
 import { ResourceDetailsSheet } from '@/components/resource-details';
 
 /** V2's intent echo: who set the value, and whether V2 uses it or would ask about it. */
@@ -69,11 +67,10 @@ function PlanResourceName({ resource }: { resource: Resource }) {
  * V2 does not read them yet, so they are marked coming soon.
  */
 export function CarePlanCard() {
-  const { plan, act, running, messages, sessionId } = useCarePlan();
-  const session = shortSession(sessionId);
-  const said = linesOf(messages).filter((l) => l.role === 'user').map((l) => l.text);
+  const { act, running } = useCarePlan();
+  const { plan, said, session } = usePlanShare();
+  const pdf = usePlanPdf();
   const [copied, setCopied] = useState(false);
-  const [making, setMaking] = useState(false);
   const { own, guessed } = splitNeeds(plan);
   const notes = plan?.case_notes ?? [];
 
@@ -116,18 +113,11 @@ export function CarePlanCard() {
           variant="outline"
           size="sm"
           data-testid="plan-pdf"
-          onClick={async () => {
-            setMaking(true);
-            try {
-              await downloadPlanPdf(plan, said, session);
-            } finally {
-              setMaking(false);
-            }
-          }}
-          disabled={added === 0 || making}
+          onClick={pdf.make}
+          disabled={added === 0 || pdf.making}
         >
           <FileDown className="size-3.5" aria-hidden="true" />
-          {making ? 'Making PDF…' : 'PDF'}
+          {pdf.making ? 'Making PDF…' : 'PDF'}
         </Button>
         <Button variant="outline" size="sm" onClick={copy} disabled={added === 0}>
           <ClipboardCopy className="size-3.5" aria-hidden="true" />

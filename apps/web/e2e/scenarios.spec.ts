@@ -483,6 +483,30 @@ test('after the list, the corner offers refining questions once, and its X close
   await expect(refine).toHaveCount(0);
 });
 
+test('once every need has a service, the corner offers the PDF and what to look at next', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'WIC office' }).click();
+  await answerPlace(page, '98101');
+  await page.getByTestId('result-open').first().click();
+  await page.getByTestId('result-add').first().click();
+  // The first add opens the plan; the agent then closes the plan in the same run.
+  await expect(page.getByTestId('care-plan-sheet')).toBeVisible();
+  await closePlan(page);
+  const ready = page.getByTestId('plan-ready');
+  await expect(ready).toContainText('Your care plan is ready.');
+  // The refining questions give way: the corner holds one card.
+  await expect(page.getByTestId('refine')).toHaveCount(0);
+  // Looking further: a broadening choice, and a question answered in the person's own words.
+  await expect(ready).toContainText('After WIC, would help paying for groceries every month help too?');
+  await expect(ready.getByPlaceholder('Type your answer…')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await ready.getByTestId('plan-ready-pdf').click();
+  expect((await download).suggestedFilename()).toMatch(/^care-plan-.*\.pdf$/);
+  // A yes adds that need to the plan, to work on next.
+  await ready.getByRole('button', { name: 'Yes, money for food' }).click();
+  await expect(page.getByTestId('need-steps').locator('[data-need="N-FOD-01"]')).toBeVisible();
+});
+
 test('new chat starts over: an empty screen and a fresh care plan on the server', async ({ page }) => {
   await page.goto('/');
   const newChat = page.getByTestId('new-chat');

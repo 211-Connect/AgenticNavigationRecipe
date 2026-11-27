@@ -28,6 +28,8 @@ async def play(name: str) -> Session:
     """A whole scenario: its words, its taps and its buttons, in order."""
     s = Session()
     for turn in SCENARIOS[name]["turns"]:
+        if "plan_done" in turn:
+            continue  # code starts it, after the add that covers every need
         if "next" in turn:
             await s.next_need()
         elif "skip_place" in turn:
@@ -310,6 +312,42 @@ async def test_a_broadening_tap_on_a_need_code_adds_that_need_to_wait():
     assert shelter is not None and shelter.origin == "answer"
     # One problem at a time: added in code, it waits; WIC stays the active need.
     assert s.plan.focus == "N-FOD-02" and shelter.status == "waiting"
+
+
+async def test_adding_a_service_for_the_last_open_need_closes_with_an_exploring_question():
+    explore = (
+        'root = FollowUps([q1, q2], w)\n'
+        'q1 = Question("Would ongoing help at home make things easier?", [c1, c2], false)\n'
+        'c1 = Choice("Yes, help at home", "N-DLC-01")\nc2 = Choice("No, thank you", "none")\n'
+        'q2 = Question("Is there anything else you are worried about for later?", [], false)\nw = OwnWords()'
+    )
+    model = script(WIC, [WIC_CASE, WIC_SEARCH], [call("present_plan", message="Here are WIC offices.")])
+    model._turns["plan_done:N-FOD-02"] = {"steps": [[call(
+        "present_plan", message="Your plan is ready. I can make it a PDF for you.", refine=explore)]]}
+    s = Session(model)
+    await s.say(WIC, care_plan=NO_PLACE)
+    first = s.plan.need("N-FOD-02").shown[0]
+    await s.act(type="add", resource_id=first, need_code="N-FOD-02")
+    cards = [c["args"] for c in s.tool_calls("show_followups") if c["args"].get("purpose") == "explore"]
+    assert len(cards) == 1 and cards[0]["need_code"] is None
+    # A question with no choices is answered in the person's own words.
+    assert [len(q["choices"]) for q in cards[0]["questions"]] == [2, 0]
+    assert s.replies()[-1] == "Your plan is ready. I can make it a PDF for you."
+    assert s.plan.ready is True
+    # Once a conversation: another add closes nothing again.
+    steps = s.model.steps
+    await s.act(type="add", resource_id=s.plan.need("N-FOD-02").shown[1], need_code="N-FOD-02")
+    assert s.model.steps == steps
+
+
+async def test_no_closing_while_a_need_still_has_nothing():
+    s = Session()
+    await s.say(user_text("veteran"))
+    rent = s.plan.need("N-HOU-02")
+    steps = s.model.steps
+    await s.act(type="add", resource_id=rent.shown[0], need_code="N-HOU-02")
+    # Jobs waits with nothing added: an add is code only, no model call.
+    assert s.model.steps == steps
 
 
 async def test_a_new_need_said_later_becomes_the_active_one():

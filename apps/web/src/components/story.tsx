@@ -99,13 +99,15 @@ export function useQuestions() {
     const ids = ((card.args.questions as { id: string }[] | undefined) ?? []).map((q) => q.id);
     return card.index < last && !ids.some((id) => hold.status(id) !== 'sent') ? undefined : card;
   };
-  const followups = open(latestCard(cards, 'show_followups', (c) => c.args.purpose !== 'refine'));
-  // Refining questions wait in their corner card, for the need on screen, until each one is
-  // answered and sent (or the card is closed).
-  const refineCard = open(latestCard(cards, 'show_followups', (c) => c.args.purpose === 'refine' && c.args.need_code === plan?.focus));
-  const refineIds = ((refineCard?.args.questions as { id: string }[] | undefined) ?? []).map((q) => q.id);
-  const refine = refineIds.some((id) => hold.status(id) !== 'sent') ? refineCard : undefined;
-  return { place, followups: place ? undefined : followups, refine, dismiss: skip };
+  const followups = open(latestCard(cards, 'show_followups', (c) => (c.args.purpose ?? 'clarify') === 'clarify'));
+  // A corner card's questions wait until each one is answered and sent (or the card is closed).
+  const unanswered = (card: DrawnCard | undefined) =>
+    ((card?.args.questions as { id: string }[] | undefined) ?? []).some((q) => hold.status(q.id) !== 'sent') ? card : undefined;
+  // Refining questions, for the need on screen; then, once the plan covers every need, what to
+  // look at next.
+  const refine = unanswered(open(latestCard(cards, 'show_followups', (c) => c.args.purpose === 'refine' && c.args.need_code === plan?.focus)));
+  const explore = unanswered(open(latestCard(cards, 'show_followups', (c) => c.args.purpose === 'explore')));
+  return { place, followups: place ? undefined : followups, refine, explore, dismiss: skip };
 }
 
 export function Questions() {

@@ -102,7 +102,7 @@ export interface ShowEmergencyArgs {
  */
 export interface ShowFollowupsArgs {
   need_code?: string | null;
-  purpose?: 'clarify' | 'refine';
+  purpose?: 'clarify' | 'refine' | 'explore';
   questions?: FollowUpQuestion[];
   ui?: string;
 }
@@ -114,7 +114,7 @@ export interface FollowUpQuestion {
   choices?: FollowUpChoice[];
   id: string;
   multi?: boolean;
-  purpose?: 'clarify' | 'refine';
+  purpose?: 'clarify' | 'refine' | 'explore';
   stem: string;
 }
 /**
@@ -260,6 +260,7 @@ export interface CarePlan {
   passed_needs?: string[];
   place?: Place | null;
   place_declined?: boolean;
+  ready?: boolean;
   retired?: string[];
   signals?: SearchSignal[];
   stance_direction?: CodeNote | null;

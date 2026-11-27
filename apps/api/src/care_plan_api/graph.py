@@ -130,6 +130,7 @@ from .plan_ops import (
     attach_details,
     details_from_record,
     missing_details,
+    plan_settled,
     states_of_hits,
     sune_map,
     GENERAL_NEEDS,
@@ -754,6 +755,13 @@ def build_graph(
                     await _show_more(plan, need, v2_calls, state.get("turn", 0))
             else:
                 plan = apply_action(plan, action)
+        acted = {Action.model_validate(raw).type for raw in state.get("actions") or []}
+        closing = bool(not plan.ready and acted & {"add", "next_need"} and plan_settled(plan)
+                       and trigger in (None, "next"))
+        if closing:
+            # Every need is covered: close with the plan, the PDF and a look further ahead.
+            trigger = "plan_done"
+            plan.ready = True
         answers = list(state.get("answers") or [])
         safety_answered = bool(state.get("safety_answered"))
         options = state.get("place_options") or {}
@@ -793,7 +801,7 @@ def build_graph(
             # A choice whose value is a place find_place returned sets the place in code; one
             # whose value is a location of a listed service picks that location.
             for value in picked:
-                if question.get("purpose") == "refine" and is_need(value) and plan.need(value) is None:
+                if question.get("purpose") in ("refine", "explore") and is_need(value) and plan.need(value) is None:
                     # A broadening answer names a SUNE need: it joins the case and waits its turn.
                     plan = apply_answer(plan, Answer(needs=[value]), state.get("turn", 0))
                 elif value in options:
@@ -823,6 +831,8 @@ def build_graph(
             return "fan_out"
         trigger = state.get("trigger")
         plan = plan_of(state)
+        if trigger == "plan_done":
+            return "agent"
         if trigger == "next" and plan.focus is None:
             return "wrap_up"
         if trigger or state.get("tap_values"):
@@ -942,7 +952,14 @@ def build_graph(
         options = state.get("place_options") or {}
         if options and plan.place is None:
             lines.append("Places found: " + "; ".join(f"{i}: {o['name']}" for i, o in options.items()))
-        if state.get("trigger") == "next":
+        if state.get("trigger") == "plan_done":
+            lines.append(
+                "Every need now has services in the person's plan, or they moved past it. Close: call "
+                "present_plan with no service_ids, one or two sentences saying the plan is ready and "
+                "that the page can make it a PDF, and refine with 1 or 2 questions about longer-term "
+                "help that fits what you know (age, disability, who is at home, the case notes): a "
+                "broadening need code from the catalogue, or a question they answer in their own words.")
+        elif state.get("trigger") == "next":
             lines.append("The person tapped Next need: start the active need now.")
         elif state.get("trigger") == "skip_place":
             lines.append("The person chose to search without a place: search the active need now.")
@@ -1432,14 +1449,18 @@ def build_graph(
                 page += await _ask_place(plan, config)
                 place_asked.append(plan.focus or "")
             refined = ""
-            if (args.refine and focus and (focus.shown or focus.nearby) and not plan.danger
-                    and focus.code not in refine_offered):
-                # After the list, once per need, never in danger: "We may be able to find
-                # better help". The page holds them in a corner card; nothing waits on them.
-                drawn, shown, note = await _followups(args.refine, REFINE_LIMIT, followups, place_options,
-                                                      config, purpose="refine", need_code=focus.code)
+            exploring = state.get("trigger") == "plan_done"
+            listed = focus and (focus.shown or focus.nearby) and focus.code not in refine_offered
+            if args.refine and not plan.danger and (exploring or listed):
+                # After a list, once per need ("We may be able to find better help"), or once the
+                # plan is done, longer-term help. Never in danger. The page holds them in a
+                # corner card; nothing waits on them.
+                drawn, shown, note = await _followups(
+                    args.refine, REFINE_LIMIT, followups, place_options, config,
+                    purpose="explore" if exploring else "refine",
+                    need_code=None if exploring else focus.code)
                 page += drawn
-                if shown:
+                if shown and not exploring:
                     refine_offered.append(focus.code)
                 refined = f"; refine questions {note}"
             presented = True

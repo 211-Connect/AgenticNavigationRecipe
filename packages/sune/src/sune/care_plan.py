@@ -243,6 +243,9 @@ class CarePlan(BaseModel):
     #: E-* codes shared across needs: shown as coming soon; some add a query word.
     characteristics: list[CodeNote] = Field(default_factory=list)
     needs: list[PlanNeed] = Field(default_factory=list)
+    #: Every need has a service in the plan, or the person moved past it: the agent closed the
+    #: plan, and the page offers the PDF and what to look at next.
+    ready: bool = False
     #: Declined options, sent as `passed_needs`. V2 stops offering them.
     passed_needs: list[str] = Field(default_factory=list)
     #: Resource ids the person dismissed. Hidden by the agent: V2 cannot exclude a resource.

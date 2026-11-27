@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 
 import { Handoff211 } from '@/components/handoff';
+import { PlanReadyCard } from '@/components/plan-ready-card';
 import { RefineCard } from '@/components/refine-card';
 import { NeedResults, SearchLine, signalOf } from '@/components/results-list';
 import { Questions, useQuestions } from '@/components/story';
@@ -146,6 +147,7 @@ export function Stage() {
   }, [running]);
   // Once a search had to widen (or found nothing), 211 is offered: once a need, until closed.
   const [closed211, setClosed211] = useState<string[]>([]);
+  const [readyClosed, setReadyClosed] = useState(false);
   const { viewed, view } = useView();
   const questions = useQuestions();
   const own = needsInOrder(splitNeeds(plan).own, plan?.danger ?? false);
@@ -280,12 +282,14 @@ export function Stage() {
         </div>
       )}
 
-      {/* The corner holds one card: the refining questions first, the 211 handoff after a
-          widened search. */}
-      {need && isActive && !running && (questions.refine ? (
+      {/* The corner holds one card: a ready plan first, then the refining questions, then the
+          211 handoff after a widened search. */}
+      {!running && (plan?.ready && !readyClosed ? (
+        <PlanReadyCard explore={questions.explore} onClose={() => setReadyClosed(true)} />
+      ) : need && isActive && questions.refine ? (
         <RefineCard key={questions.refine.id} card={questions.refine} onClose={() => questions.dismiss(questions.refine!.id)} />
       ) : (
-        ['widened', 'service_gap'].includes(signalOf(plan, need.code)?.kind ?? '') && !closed211.includes(need.code) && (
+        need && isActive && ['widened', 'service_gap'].includes(signalOf(plan, need.code)?.kind ?? '') && !closed211.includes(need.code) && (
           <Handoff211 onClose={() => setClosed211((c) => [...c, need.code])} />
         )
       ))}

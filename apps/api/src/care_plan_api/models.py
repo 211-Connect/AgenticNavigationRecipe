@@ -194,7 +194,7 @@ class ScriptedModel:
 
     @classmethod
     def key_of(cls, turn: dict[str, Any]) -> str:
-        for trigger in ("next", "skip_place"):
+        for trigger in ("next", "skip_place", "plan_done"):
             if trigger in turn:
                 return f"{trigger}:{turn[trigger]}"
         if "taps" in turn:
@@ -224,7 +224,8 @@ class ScriptedModel:
 
     async def agent_step(self, step: AgentStep, config: RunnableConfig) -> AIMessage:
         turn = self.turn_for(step.last_text, step.taps, step.trigger, step.focus)
-        steps = (turn or {}).get("steps") or UNSURE_STEPS
+        closing = (step.trigger or "").startswith("plan_done")
+        steps = (turn or {}).get("steps") or (CLOSING_STEPS if closing else UNSURE_STEPS)
         # The first step "reads"; the last one, present_plan, takes as long as a written reply.
         if step.step == 0 and self._read_delay:
             await asyncio.sleep(self._read_delay)
@@ -239,6 +240,11 @@ class ScriptedModel:
             ],
         )
 
+
+#: What the scripted model says when the plan covers every need and its scenario has no closing.
+CLOSING_STEPS: list[list[dict[str, Any]]] = [[{"name": "present_plan", "args": {
+    "message": "Your plan is ready. The page can make it a PDF for you.", "service_ids": [],
+}}]]
 
 #: What the scripted model does with words it does not know: ask, then end the turn.
 UNSURE_STEPS: list[list[dict[str, Any]]] = [

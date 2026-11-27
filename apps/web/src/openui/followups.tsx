@@ -86,8 +86,10 @@ export const followUpLibrary = createLibrary({
  * "Other", in the row of answers: an empty box the person types their own answer into.
  * Enter answers the question; the answer then stays where the box was.
  */
-function OtherAnswer({ id, stem, answer, disabled, onAnswer }: {
+function OtherAnswer({ id, stem, answer, disabled, onAnswer, only = false }: {
   id: string; stem: string; answer?: string; disabled?: boolean; onAnswer: (text: string) => void;
+  /** The question has no choices: this box is the answer, not "Other". */
+  only?: boolean;
 }) {
   const [text, setText] = useState('');
   if (answer) {
@@ -100,7 +102,7 @@ function OtherAnswer({ id, stem, answer, disabled, onAnswer }: {
   }
   return (
     <form
-      className="relative flex min-w-40 flex-1 md:max-w-64"
+      className={cn('relative flex min-w-40 flex-1', !only && 'md:max-w-64')}
       onSubmit={(event) => {
         event.preventDefault();
         if (text.trim()) onAnswer(text.trim());
@@ -114,7 +116,7 @@ function OtherAnswer({ id, stem, answer, disabled, onAnswer }: {
         value={text}
         disabled={disabled}
         onChange={(event) => setText(event.target.value)}
-        placeholder="Other…"
+        placeholder={only ? 'Type your answer…' : 'Other…'}
         enterKeyHint="send"
         data-testid="followup-other"
         className="min-h-11 w-full rounded-lg border border-dashed border-slate-900/15 bg-white/60 px-3 pr-10 text-base placeholder:text-muted-foreground focus-visible:border-solid focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none md:text-sm"
@@ -213,6 +215,7 @@ function FollowUpsView({ questions }: { questions: QuestionData[] }) {
                 );
               })}
               <OtherAnswer
+                only={question.options.length === 0}
                 id={`other-${keys[i]}`}
                 stem={question.stem}
                 answer={typed[i]}
