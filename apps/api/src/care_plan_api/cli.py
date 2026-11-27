@@ -44,8 +44,9 @@ def _print_new(result: dict[str, Any], seen: set[str]) -> None:
                 for option in args["options"]:
                     print(f"     [{option['value']}] {option['label']}")
             elif call["name"] == "show_followups":
+                kind = "refine" if args.get("purpose") == "refine" else "question"
                 for question in args["questions"]:
-                    print(f"  [question {question['id']}] {question['stem']}")
+                    print(f"  [{kind} {question['id']}] {question['stem']}")
                     for choice in question["choices"]:
                         print(f"     [{choice['value']}] {choice['label']}")
             elif call["name"] == "ask_place":

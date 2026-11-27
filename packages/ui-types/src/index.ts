@@ -101,6 +101,8 @@ export interface ShowEmergencyArgs {
  * via the `definition` "ShowFollowupsArgs".
  */
 export interface ShowFollowupsArgs {
+  need_code?: string | null;
+  purpose?: 'clarify' | 'refine';
   questions?: FollowUpQuestion[];
   ui?: string;
 }
@@ -112,6 +114,7 @@ export interface FollowUpQuestion {
   choices?: FollowUpChoice[];
   id: string;
   multi?: boolean;
+  purpose?: 'clarify' | 'refine';
   stem: string;
 }
 /**

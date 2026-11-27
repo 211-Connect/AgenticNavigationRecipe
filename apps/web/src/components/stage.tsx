@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 
 import { Handoff211 } from '@/components/handoff';
+import { RefineCard } from '@/components/refine-card';
 import { NeedResults, SearchLine, signalOf } from '@/components/results-list';
 import { Questions, useQuestions } from '@/components/story';
 import { Button } from '@/components/ui/button';
@@ -279,8 +280,15 @@ export function Stage() {
         </div>
       )}
 
-      {need && isActive && !running && ['widened', 'service_gap'].includes(signalOf(plan, need.code)?.kind ?? '') &&
-        !closed211.includes(need.code) && <Handoff211 onClose={() => setClosed211((c) => [...c, need.code])} />}
+      {/* The corner holds one card: the refining questions first, the 211 handoff after a
+          widened search. */}
+      {need && isActive && !running && (questions.refine ? (
+        <RefineCard key={questions.refine.id} card={questions.refine} onClose={() => questions.dismiss(questions.refine!.id)} />
+      ) : (
+        ['widened', 'service_gap'].includes(signalOf(plan, need.code)?.kind ?? '') && !closed211.includes(need.code) && (
+          <Handoff211 onClose={() => setClosed211((c) => [...c, need.code])} />
+        )
+      ))}
 
       {need && !isActive && active && !queued && (
         <Button variant="outline" className="self-start" onClick={() => view(null)}>

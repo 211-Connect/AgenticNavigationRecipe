@@ -2,17 +2,23 @@
 
 from care_plan_api.prompts import AGENT_PROMPT
 
+TEXT = " ".join(AGENT_PROMPT.split())
 
-def test_a_named_program_at_a_place_needs_only_the_place():
+
+def test_a_named_program_at_a_place_needs_only_the_place_before_the_results():
     # Seen live (LangSmith, 2026-11-27, twice): "Where is the WIC office?" drew "Who is the WIC
-    # help for?" and "When do you need this?", which change nothing about where the office is.
-    text = " ".join(AGENT_PROMPT.split())
-    assert "A named program or office at a place" in text
-    assert "do not ask who it is for or when" in text
+    # help for?" and "When do you need this?" before any office was found. Asked after the
+    # list, as refining questions, "who is it for" is the right question (kids under 5: WIC).
+    assert "needs only the place before the results" in TEXT
+    assert "ask who it is for afterwards, in refine" in TEXT
 
 
 def test_the_message_claims_nothing_before_a_search():
     # Seen live (LangSmith, 2026-11-27, twice): with no search run yet, the model said
     # "WIC offices are near you" and "Moving help is near you".
-    text = " ".join(AGENT_PROMPT.split())
-    assert "Before any search has found something, never say help is near the person" in text
+    assert "Before any search has found something, never say help is near the person" in TEXT
+
+
+def test_refining_questions_narrow_first_then_broaden():
+    assert "whenever you list services, write 1 to 3 questions that could find better help" in TEXT
+    assert TEXT.index("narrowing first") < TEXT.index("then broadening")

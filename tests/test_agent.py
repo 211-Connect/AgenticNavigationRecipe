@@ -226,6 +226,60 @@ async def test_the_notes_say_when_no_need_waits():
     assert "No need waits after this one" not in first
 
 
+REFINE = (
+    'root = FollowUps([q1, q2], w)\n'
+    'q1 = Question("Who is the WIC help for?", [c1, c2], false)\n'
+    'c1 = Choice("Me, I am pregnant", "pregnant")\nc2 = Choice("My child under 5", "child")\n'
+    'q2 = Question("Do you have a safe place to sleep tonight?", [c3, c4], false)\n'
+    'c3 = Choice("Yes", "housed")\nc4 = Choice("No", "no_shelter")\nw = OwnWords()'
+)
+
+
+def refine_cards(s: Session) -> list[dict]:
+    return [c["args"] for c in s.tool_calls("show_followups") if c["args"].get("purpose") == "refine"]
+
+
+async def test_refining_questions_come_after_the_list_once_per_need():
+    model = script(WIC, [WIC_CASE, WIC_SEARCH], [call("present_plan", message="Here are WIC offices.", refine=REFINE)])
+    s = Session(model)
+    await s.say(WIC, care_plan=NO_PLACE)
+    (card,) = refine_cards(s)
+    assert card["need_code"] == "N-FOD-02"
+    assert [q["purpose"] for q in card["questions"]] == ["refine", "refine"]
+    # Drawn after the list and the message: the list never waits on them.
+    names = [c["name"] for c in s.tool_calls()]
+    assert names.index("show_followups") > names.index("show_resources")
+    assert (await s.state())["refine_offered"] == ["N-FOD-02"]
+    # Once per need: the next list for the same need offers none (the result holds the whole
+    # conversation, so still one card).
+    await s.say(WIC, care_plan=NO_PLACE)
+    assert len(refine_cards(s)) == 1
+
+
+async def test_no_refining_questions_without_a_list_or_in_danger():
+    words_only = script(WIC, [WIC_CASE], [call("present_plan", message="Tell me more.", refine=REFINE)])
+    s = Session(words_only)
+    await s.say(WIC, care_plan=NO_PLACE)
+    assert refine_cards(s) == []
+    unsafe = user_text("unsafe")
+    danger = script(unsafe, [call("update_case", needs=[{"code": "N-SAF-01", "urgency": "U-X"}]),
+                             call("search_v2", needs=["N-SAF-01"], urgency="U-0",
+                                  query="domestic violence shelter safety planning")],
+                    [call("present_plan", message="These can help tonight.", refine=REFINE)])
+    s = Session(danger)
+    await s.say(unsafe, care_plan={"danger": True})
+    assert s.tool_calls("show_resources") and refine_cards(s) == []
+
+
+async def test_a_refining_answer_reaches_the_agent_marked_as_refining():
+    model = script(WIC, [WIC_CASE, WIC_SEARCH], [call("present_plan", message="Here are WIC offices.", refine=REFINE)])
+    s = Session(model)
+    await s.say(WIC, care_plan=NO_PLACE)
+    await s.tap_followup("child")
+    notes = " ".join(str(m.content) for m in s.model.seen[-1].messages)
+    assert "Who is the WIC help for? (refining the list) -> My child under 5" in notes
+
+
 async def test_a_new_need_said_later_becomes_the_active_one():
     s = Session()
     await s.say(user_text("veteran"))

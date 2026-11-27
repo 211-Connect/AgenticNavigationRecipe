@@ -8,7 +8,7 @@ import { AskPlaceCard } from '@/components/ask-place-card';
 import { EmergencyBox, EmergencyCard } from '@/components/emergency-box';
 import { QuestionCard } from '@/components/question-card';
 import { useCarePlan } from '@/lib/care-plan-context';
-import { cardsOf, lastUserIndex, latestCard } from '@/lib/story';
+import { cardsOf, lastUserIndex, latestCard, type DrawnCard } from '@/lib/story';
 import { FollowUpResults } from '@/openui/followups';
 
 /**
@@ -93,13 +93,19 @@ export function useQuestions() {
   const last = lastUserIndex(messages);
   const ask = latestCard(cards, 'ask_place');
   const place = ask && ask.args.need_code === plan?.focus && !plan?.place && !plan?.place_declined ? ask : undefined;
-  let followups = latestCard(cards, 'show_followups');
-  if (followups && skipped.has(followups.id)) followups = undefined;
-  if (followups && followups.index < last) {
-    const ids = ((followups.args.questions as { id: string }[] | undefined) ?? []).map((q) => q.id);
-    if (!ids.some((id) => hold.status(id) !== 'sent')) followups = undefined;
-  }
-  return { place, followups: place ? undefined : followups };
+  // Still open: not skipped, and not every question answered and sent after newer words.
+  const open = (card: DrawnCard | undefined) => {
+    if (!card || skipped.has(card.id)) return undefined;
+    const ids = ((card.args.questions as { id: string }[] | undefined) ?? []).map((q) => q.id);
+    return card.index < last && !ids.some((id) => hold.status(id) !== 'sent') ? undefined : card;
+  };
+  const followups = open(latestCard(cards, 'show_followups', (c) => c.args.purpose !== 'refine'));
+  // Refining questions wait in their corner card, for the need on screen, until each one is
+  // answered and sent (or the card is closed).
+  const refineCard = open(latestCard(cards, 'show_followups', (c) => c.args.purpose === 'refine' && c.args.need_code === plan?.focus));
+  const refineIds = ((refineCard?.args.questions as { id: string }[] | undefined) ?? []).map((q) => q.id);
+  const refine = refineIds.some((id) => hold.status(id) !== 'sent') ? refineCard : undefined;
+  return { place, followups: place ? undefined : followups, refine, dismiss: skip };
 }
 
 export function Questions() {

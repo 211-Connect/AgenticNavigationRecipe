@@ -158,6 +158,8 @@ PLACE_OPTIONS = 5
 #: The one search that learns where the tenant's services are (see _home_states).
 TENANT_PROBE_QUERY = "help"
 TENANT_PROBE_LIMIT = 50
+#: Refining questions per need, offered once, after its list.
+REFINE_LIMIT = 3
 #: The most services one need's list holds.
 MAX_SHOWN = 10
 
@@ -224,6 +226,8 @@ class AgentState(TypedDict, total=False):
     #: Every follow-up question drawn, by id (a FollowUpQuestion).
     followups: dict[str, dict[str, Any]]
     ack_text: str
+    #: Needs whose list already offered refining questions (once per need).
+    refine_offered: list[str]
     #: The safety check drawn this turn (a SafetyCheckArgs).
     triage_question: dict[str, Any] | None
     #: The turn a hotline card (show_emergency) was last drawn.
@@ -781,7 +785,8 @@ def build_graph(
             picked = [v for v in tap.picked if v in labels]
             if not picked:
                 continue
-            answers.append(f"{question['stem']} -> {', '.join(labels[v] for v in picked)}")
+            refining = " (refining the list)" if question.get("purpose") == "refine" else ""
+            answers.append(f"{question['stem']}{refining} -> {', '.join(labels[v] for v in picked)}")
             # A choice whose value is a place find_place returned sets the place in code; one
             # whose value is a location of a listed service picks that location.
             for value in picked:
@@ -1053,6 +1058,43 @@ def build_graph(
             messages += await _draw(SHOW_RESOURCES, args.model_dump(), config)
         return messages, dropped
 
+    async def _followups(program: str, left: int, followups: dict[str, Any], place_options: dict[str, Any],
+                         config: RunnableConfig, purpose: str = "clarify",
+                         need_code: str | None = None) -> tuple[list[AnyMessage], int, str]:
+        """Check the model's questions against the library and the rules, keep each in
+        `followups` (a tap names it), and draw them without blocking. One path for both kinds:
+        `clarify` (asked now, before or while searching) and `refine` (after the list, in the
+        "We may be able to find better help" card). Returns the card, how many questions it holds,
+        and the tool result."""
+        try:
+            parsed = parse(program, max_questions=left)
+        except FollowUpError as error:
+            return [], 0, f"dropped, nothing was shown: {error}"
+        # Code asks for the place itself, and a question is asked once a conversation.
+        asked = {_norm(q["stem"]) for q in followups.values()}
+        # A question whose answers are places find_place returned is the way to pick one:
+        # it stays, whatever its words.
+        picks = lambda q: bool(q.choices) and all(c.value in place_options for c in q.choices)  # noqa: E731
+        kept = [q for q in parsed.questions
+                if (picks(q) or not PLACE_QUESTION.search(q.stem)) and _norm(q.stem) not in asked]
+        if not kept:
+            return [], 0, ("dropped, nothing was shown: code asks for the place itself, "
+                        "and a question already asked is never asked again")
+        dropped = len(parsed.questions) - len(kept)
+        parsed.questions = kept
+        drawn: list[FollowUpQuestion] = []
+        for question in kept:
+            item = FollowUpQuestion(
+                id=f"fq-{len(followups) + 1}", stem=question.stem, multi=question.multi, purpose=purpose,
+                choices=[FollowUpChoice(label=c.label, value=c.value) for c in question.choices],
+            )
+            followups[item.id] = item.model_dump()
+            drawn.append(item)
+        args = ShowFollowupsArgs(questions=drawn, ui=write_program(parsed), purpose=purpose, need_code=need_code)
+        return (await _draw(SHOW_FOLLOWUPS, args.model_dump(), config), len(drawn),
+                "shown: " + ", ".join(q.id for q in drawn) + ". The answers come back on a later turn."
+                + (f" {dropped} dropped: about the place, or asked before." if dropped else ""))
+
     def _services_text(plan: CarePlan, codes: list[str], total: int | None, weak: bool) -> str:
         """What the model reads back: one entry per service, with its locations when it has
         several, so it can ask which one is easiest to get to."""
@@ -1312,43 +1354,18 @@ def build_graph(
                 results[call["id"]] = f"not shown: the limit of {QUESTION_LIMIT} questions this turn is reached"
                 continue
             try:
-                parsed = parse(AskArgs.model_validate(call["args"]).program, max_questions=left)
-            except (ValidationError, FollowUpError) as error:
-                reason = error.errors()[:2] if isinstance(error, ValidationError) else str(error)
-                results[call["id"]] = f"dropped, nothing was shown: {reason}"
+                program = AskArgs.model_validate(call["args"]).program
+            except ValidationError as error:
+                results[call["id"]] = f"dropped, nothing was shown: {error.errors()[:2]}"
                 continue
-            # Code asks for the place itself, and a question is asked once a conversation.
-            asked = {_norm(q["stem"]) for q in followups.values()}
-            # A question whose answers are places find_place returned is the way to pick one:
-            # it stays, whatever its words.
-            picks = lambda q: bool(q.choices) and all(c.value in place_options for c in q.choices)  # noqa: E731
-            kept = [q for q in parsed.questions
-                    if (picks(q) or not PLACE_QUESTION.search(q.stem)) and _norm(q.stem) not in asked]
-            if not kept:
-                results[call["id"]] = ("dropped, nothing was shown: code asks for the place itself, "
-                                       "and a question already asked is never asked again")
-                continue
-            dropped_q = len(parsed.questions) - len(kept)
-            parsed.questions = kept
-            drawn_questions = []
-            for question in parsed.questions:
-                qid = f"fq-{len(followups) + 1}"
-                item = FollowUpQuestion(
-                    id=qid, stem=question.stem, multi=question.multi,
-                    choices=[FollowUpChoice(label=c.label, value=c.value) for c in question.choices],
-                )
-                followups[qid] = item.model_dump()
-                drawn_questions.append(item)
-            args = ShowFollowupsArgs(questions=drawn_questions, ui=write_program(parsed))
-            page += await _draw(SHOW_FOLLOWUPS, args.model_dump(), config)
-            questions += len(drawn_questions)
-            results[call["id"]] = ("shown: " + ", ".join(q.id for q in drawn_questions)
-                                   + ". The answers come back on a later turn."
-                                   + (f" {dropped_q} dropped: about the place, or asked before." if dropped_q else ""))
+            drawn, shown, results[call["id"]] = await _followups(program, left, followups, place_options, config)
+            page += drawn
+            questions += shown
 
         # 4. Present: the cards, then the model's sentences. This ends the turn, unless the
         #    model found none that help: then code widens once and it judges again.
         widened_steps: dict[str, list[str]] = dict(state.get("widened_steps") or {})
+        refine_offered = list(state.get("refine_offered") or [])
 
         def prior_steps(plan: CarePlan, code: str) -> list[str]:
             return next((s.steps for s in reversed(plan.signals) if s.need_code == code and s.kind != "reassessed"), [])
@@ -1400,8 +1417,21 @@ def build_graph(
                 # so the place gate never fired: ask where now, or nobody ever does.
                 page += await _ask_place(plan, config)
                 place_asked.append(plan.focus or "")
+            focus = plan.need(plan.focus) if plan.focus else None
+            refined = ""
+            if (args.refine and focus and (focus.shown or focus.nearby) and not plan.danger
+                    and focus.code not in refine_offered):
+                # After the list, once per need, never in danger: "We may be able to find
+                # better help". The page holds them in a corner card; nothing waits on them.
+                drawn, shown, note = await _followups(args.refine, REFINE_LIMIT, followups, place_options,
+                                                      config, purpose="refine", need_code=focus.code)
+                page += drawn
+                if shown:
+                    refine_offered.append(focus.code)
+                refined = f"; refine questions {note}"
             presented = True
-            results[call["id"]] = "presented" + (f"; not from a search, so not shown: {dropped}" if dropped else "")
+            results[call["id"]] = ("presented" + (f"; not from a search, so not shown: {dropped}" if dropped else "")
+                                   + refined)
 
         for call in calls_asked:
             scratch.append(ToolMessage(
@@ -1423,6 +1453,7 @@ def build_graph(
             "presented": presented,
             "widened_codes": list(state.get("widened_codes") or []),
             "widened_steps": widened_steps,
+            "refine_offered": refine_offered,
             "messages": page,
         }
 

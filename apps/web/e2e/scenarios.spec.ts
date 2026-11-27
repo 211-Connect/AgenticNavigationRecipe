@@ -462,6 +462,27 @@ test('one service at two offices: pick the easiest from the map, the agent\'s qu
   await expect(plan.getByTestId('plan-resource')).toContainText('Seattle office');
 });
 
+test('after the list, the corner offers refining questions once, and its X closes it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'WIC office' }).click();
+  await answerPlace(page, '98101');
+  await expect(page.getByTestId('result').first()).toBeVisible();
+  const refine = page.getByTestId('refine');
+  await expect(refine).toContainText('We may be able to find better help.');
+  await expect(refine).toContainText('2 quick questions');
+  // The corner holds one card at a time: no 211 handoff beside it.
+  await expect(page.getByTestId('handoff-211')).toHaveCount(0);
+  // Closed, the questions show only on a tap.
+  await expect(refine.getByTestId('followups')).toHaveCount(0);
+  await refine.getByTestId('refine-open').click();
+  await expect(refine.getByTestId('followups')).toContainText('Who is the WIC help for?');
+  await expect(refine.getByTestId('followups')).toContainText('Is anything else hard right now?');
+  // The clarifying question stays where it was, under the need.
+  await expect(page.getByTestId('followups').first()).toBeVisible();
+  await refine.getByRole('button', { name: 'Close' }).click();
+  await expect(refine).toHaveCount(0);
+});
+
 test('new chat starts over: an empty screen and a fresh care plan on the server', async ({ page }) => {
   await page.goto('/');
   const newChat = page.getByTestId('new-chat');

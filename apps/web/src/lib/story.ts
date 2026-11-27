@@ -27,8 +27,12 @@ export function cardsOf(messages: ChatMessage[]): DrawnCard[] {
   );
 }
 
-export function latestCard(cards: DrawnCard[], name: string): DrawnCard | undefined {
-  for (let i = cards.length - 1; i >= 0; i--) if (cards[i].name === name) return cards[i];
+export function latestCard(
+  cards: DrawnCard[],
+  name: string,
+  where: (card: DrawnCard) => boolean = () => true,
+): DrawnCard | undefined {
+  for (let i = cards.length - 1; i >= 0; i--) if (cards[i].name === name && where(cards[i])) return cards[i];
   return undefined;
 }
 

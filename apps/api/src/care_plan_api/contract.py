@@ -83,9 +83,15 @@ class FollowUpChoice(BaseModel):
     value: str
 
 
+#: `clarify`: asked now, because the search needs the answer. `refine`: offered after a list,
+#: in the "We may be able to find better help" card, to narrow the need or find others.
+FollowUpPurpose = Literal["clarify", "refine"]
+
+
 class FollowUpQuestion(BaseModel):
     #: Unique in the conversation: `fq-1`, `fq-2`. A tap names it.
     id: str
+    purpose: FollowUpPurpose = "clarify"
     stem: str
     choices: list[FollowUpChoice] = Field(default_factory=list)
     multi: bool = False
@@ -95,6 +101,9 @@ class ShowFollowupsArgs(BaseModel):
     """Follow-up questions. The model wrote them; code checked them against the library."""
 
     questions: list[FollowUpQuestion] = Field(default_factory=list)
+    purpose: FollowUpPurpose = "clarify"
+    #: `refine` only: the need whose list the questions are about.
+    need_code: str | None = None
     #: The same questions as OpenUI Lang (FollowUps, Question, Choice, OwnWords), written by
     #: code from what it parsed. `questions[i]` is the i-th Question in it.
     ui: str = ""

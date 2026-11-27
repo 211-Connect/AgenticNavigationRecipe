@@ -373,6 +373,15 @@
           "title": "Multi",
           "type": "boolean"
         },
+        "purpose": {
+          "default": "clarify",
+          "enum": [
+            "clarify",
+            "refine"
+          ],
+          "title": "Purpose",
+          "type": "string"
+        },
         "stem": {
           "title": "Stem",
           "type": "string"
@@ -1528,6 +1537,27 @@
     "ShowFollowupsArgs": {
       "description": "Follow-up questions. The model wrote them; code checked them against the library.",
       "properties": {
+        "need_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Need Code"
+        },
+        "purpose": {
+          "default": "clarify",
+          "enum": [
+            "clarify",
+            "refine"
+          ],
+          "title": "Purpose",
+          "type": "string"
+        },
         "questions": {
           "items": {
             "$ref": "#/$defs/FollowUpQuestion"

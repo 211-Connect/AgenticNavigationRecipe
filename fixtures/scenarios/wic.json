@@ -64,7 +64,8 @@
           {
             "name": "present_plan",
             "args": {
-              "message": "Here are WIC offices near you. The WIC Clinic has two offices: tap the one that is easiest to reach."
+              "message": "Here are WIC offices near you. The WIC Clinic has two offices: tap the one that is easiest to reach.",
+              "refine": "root = FollowUps([q1, q2], w)\nq1 = Question(\"Who is the WIC help for?\", [c1, c2], false)\nc1 = Choice(\"Me, I am pregnant\", \"pregnant\")\nc2 = Choice(\"My child under 5\", \"child\")\nq2 = Question(\"Is anything else hard right now?\", [c3, c4, c5], true)\nc3 = Choice(\"Paying rent\", \"rent\")\nc4 = Choice(\"A safe place to sleep\", \"shelter\")\nc5 = Choice(\"No, just food\", \"none\")\nw = OwnWords()"
             }
           }
         ]
