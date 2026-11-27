@@ -24,6 +24,7 @@ from sune import (
     SearchSignal,
     label_of,
     need_label,
+    needs,
     needs_place,
 )
 from v2_client import Answer, Hit, ResourceRecord, SearchParams, SearchResponse
@@ -65,6 +66,15 @@ def broader_need(code: str) -> str | None:
         return None
     parent = "-".join(parts[:2])
     return parent if parent != code else None
+
+
+def sune_map(code: str) -> dict[str, list[str]]:
+    """Where a need sits in SUNE, for broadening: the other needs of its tier-1 category (next
+    door), and more general help (the category, then the general help a widened search uses).
+    SUNE does not say which categories go together; the model picks a separate one itself."""
+    parent = broader_need(code) or code
+    next_door = [c for c, n in needs().items() if n.get("tier1") == parent and c != code]
+    return {"next_door": next_door, "general": [g for g in (parent, *GENERAL_NEEDS) if g != code]}
 
 
 def record_signal(plan: CarePlan, signal: SearchSignal) -> None:

@@ -9,6 +9,7 @@ import pytest
 
 from care_plan_api.graph import FALLBACK_MESSAGE, SEARCH_LIMIT, STEP_LIMIT
 from care_plan_api.models import CANNED_ACK
+from care_plan_api.plan_ops import sune_map
 
 from .support import NO_PLACE, SCENARIOS, CountingModel, Session, call, script, user_text
 
@@ -231,7 +232,7 @@ REFINE = (
     'q1 = Question("Who is the WIC help for?", [c1, c2], false)\n'
     'c1 = Choice("Me, I am pregnant", "pregnant")\nc2 = Choice("My child under 5", "child")\n'
     'q2 = Question("Do you have a safe place to sleep tonight?", [c3, c4], false)\n'
-    'c3 = Choice("Yes", "housed")\nc4 = Choice("No", "no_shelter")\nw = OwnWords()'
+    'c3 = Choice("Yes", "housed")\nc4 = Choice("No", "N-HOU-01")\nw = OwnWords()'
 )
 
 
@@ -281,6 +282,34 @@ async def test_a_refining_answer_reaches_the_agent_marked_as_refining():
     await s.tap_followup("child")
     notes = " ".join(str(m.content) for m in s.model.seen[-1].messages)
     assert "Who is the WIC help for? (refining the list) -> My child under 5" in notes
+
+
+def test_the_sune_map_around_a_need():
+    around = sune_map("N-FOD-01")
+    # Next door: the other needs of the same tier-1 category, not the need itself.
+    assert "N-FOD-02" in around["next_door"] and "N-FOD-04" in around["next_door"]
+    assert "N-FOD-01" not in around["next_door"]
+    # More general: the category, then the general help code widens to.
+    assert around["general"] == ["N-FOD", "N-ACC-02", "N-MON-01"]
+    assert sune_map("N-ACC-02")["general"] == ["N-ACC", "N-MON-01"]  # never itself
+
+
+async def test_the_step_that_lists_services_sees_the_sune_map():
+    s = Session(wic_with_refine())
+    await s.say(WIC, care_plan=NO_PLACE)
+    notes = " ".join(str(m.content) for m in s.model.seen[-1].messages)
+    assert "SUNE around N-FOD-02" in notes
+    assert "N-FOD-01 Money for Food" in notes and "N-ACC-02 Someone to Help Me Through It" in notes
+
+
+async def test_a_broadening_tap_on_a_need_code_adds_that_need_to_wait():
+    s = Session(wic_with_refine())
+    await s.say(WIC, care_plan=NO_PLACE)
+    await s.tap_followup("N-HOU-01")
+    shelter = s.plan.need("N-HOU-01")
+    assert shelter is not None and shelter.origin == "answer"
+    # One problem at a time: added in code, it waits; WIC stays the active need.
+    assert s.plan.focus == "N-FOD-02" and shelter.status == "waiting"
 
 
 async def test_a_new_need_said_later_becomes_the_active_one():

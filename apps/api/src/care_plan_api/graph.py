@@ -70,6 +70,7 @@ from sune import (
     words_for,
 )
 from v2_client import (
+    Answer,
     Question,
     RegionSummary,
     is_region_id,
@@ -124,11 +125,13 @@ from .openui import resource_carousel
 from .plan_ops import (
     advance,
     apply_action,
+    apply_answer,
     apply_update,
     attach_details,
     details_from_record,
     missing_details,
     states_of_hits,
+    sune_map,
     GENERAL_NEEDS,
     SHOW_MORE,
     broader_need,
@@ -790,7 +793,10 @@ def build_graph(
             # A choice whose value is a place find_place returned sets the place in code; one
             # whose value is a location of a listed service picks that location.
             for value in picked:
-                if value in options:
+                if question.get("purpose") == "refine" and is_need(value) and plan.need(value) is None:
+                    # A broadening answer names a SUNE need: it joins the case and waits its turn.
+                    plan = apply_answer(plan, Answer(needs=[value]), state.get("turn", 0))
+                elif value in options:
                     await _set_place(plan, value, options, v2_calls, state.get("turn", 0))
                 elif any(c.id == value for n in plan.needs for c in n.candidates):
                     plan = apply_action(plan, Action(type="pick_location", resource_id=value))
@@ -913,6 +919,14 @@ def build_graph(
             )
             if focus and not waiting:
                 lines.append("No need waits after this one: do not mention Next need.")
+            if (focus and (focus.shown or focus.nearby or state.get("found")) and not plan.danger
+                    and focus.code not in (state.get("refine_offered") or [])):
+                around = sune_map(focus.code)
+                named = lambda codes: "; ".join(f"{c} {need_label(c)}" for c in codes)  # noqa: E731
+                lines.append(
+                    f"SUNE around {focus.code} {focus.label}, for refine: next door: {named(around['next_door'])}. "
+                    f"More general: {named(around['general'])}. Or a separate category from the catalogue. "
+                    "A broadening Choice's value is that need's code: a tap adds the need in code.")
             if focus and not focus.needs_place and not plan.place:
                 lines.append("This need is met by phone or online, so code shows no place card: do not "
                              "point the person to one or ask for their area.")

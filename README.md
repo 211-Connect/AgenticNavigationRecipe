@@ -163,6 +163,23 @@ There is one path: the model fills `needs` and `urgency` and sends `clarify=neve
 V2's emergency question can come back. When the model is not confident about any need, it
 asks its own follow-up questions; it can also search by words only.
 
+### Refining questions
+
+A first request is often a service's short name ("food bank"), whoever is asking. Once a need
+has a list, the agent writes 1 to 3 refining questions in `present_plan` (`refine`), and the
+page offers them in a corner card: "We may be able to find better help."
+
+- **Narrowing** tightens the active need: who it is for, this week or ongoing, what fits. The
+  answer goes into the case, and the agent searches the need again.
+- **Broadening** follows SUNE's map, which the step notes give the agent for the active need:
+  the needs next door in its category, more general help, or a separate category. A choice's
+  value is a SUNE need code, so a tap adds that need in code. It waits its turn (one problem at
+  a time) unless it is for today.
+- Offered once per need, never while the person is in danger. Checked like every follow-up
+  (one `_followups` path): no safety, place or identity questions, nothing asked twice.
+- The agent's clarifying questions (before or while it searches) are unchanged. V2's own
+  question is only the safety check (`ask_emergency`).
+
 ### Service details
 
 A V2 hit holds enough for a list row. **Details** on a row (and a service's name in the plan)

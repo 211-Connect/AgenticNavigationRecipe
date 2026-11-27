@@ -22,3 +22,8 @@ def test_the_message_claims_nothing_before_a_search():
 def test_refining_questions_narrow_first_then_broaden():
     assert "whenever you list services, write 1 to 3 questions that could find better help" in TEXT
     assert TEXT.index("narrowing first") < TEXT.index("then broadening")
+
+
+def test_broadening_follows_the_sune_map_and_answers_with_need_codes():
+    assert "from the SUNE map in the notes: a need next door in the same category, more general help" in TEXT
+    assert "A broadening Choice's value is that need's code" in TEXT
