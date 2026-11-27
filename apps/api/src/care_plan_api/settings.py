@@ -41,6 +41,16 @@ class Settings(BaseSettings):
     #: The 211's own page for one resource, with `{id}` for the record id, such as
     #: "https://wa211.org/en/search/{id}". Set, the details view links to it.
     resource_page_url: str = ""
+    #: Tracing of agent runs (tracing.py): empty for auto, `none`, or a name in TRACERS.
+    tracing: str = ""
+    #: LangSmith's own variables. Auto tracing starts when the first two are set.
+    langsmith_tracing: bool = False
+    langsmith_api_key: str = ""
+    langsmith_endpoint: str = ""
+    langsmith_project: str = ""
+    #: An agent and one of its environments: runs go there, in place of a project.
+    langsmith_agent_id: str = ""
+    langsmith_agent_environment: str = ""
     result_limit: int = 10
     #: Questions per person, not counting the emergency question. Matches Norse's guide.
     question_limit: int = 3

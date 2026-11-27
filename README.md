@@ -183,6 +183,21 @@ The plan's **PDF** is drawn in the browser with [react-pdf](https://react-pdf.or
 as `care-plan-YYYY-MM-DD.pdf`: the services under each need with their full details, the
 session id to give 211, and the needs still open. The renderer loads on the first tap.
 
+### Tracing (optional)
+
+Agent runs can be traced to [LangSmith](https://smith.langchain.com): set
+`LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` in `.env` (see `.env.example`). Each turn is
+one `care_plan` run, with every node, model call and tool inside it, grouped by conversation
+(LangGraph's `thread_id`). Runs go to `LANGSMITH_AGENT_ID` / `LANGSMITH_AGENT_ENVIRONMENT` when
+both are set, else to `LANGSMITH_PROJECT`. Without the keys nothing is traced and nothing
+changes. `/health` says which tracer is on.
+
+Tracing sits behind a small adapter (`apps/api/src/care_plan_api/tracing.py`): a tracer is
+`callbacks()`, `metadata()` and `flush()`, bound to the compiled graph. For another framework,
+write that class (most ship a LangChain callback handler), add it to `TRACERS`, and set
+`TRACING=<name>`. A trace holds what the person said about their situation, so send it only to
+an account allowed to keep that.
+
 ## Planned: the next flow
 
 **Status: agreed on 2026-11-26.** Steps 1 (ack and triage, one mode), 2 (the agent loop,

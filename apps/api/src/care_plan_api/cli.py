@@ -18,6 +18,7 @@ from sune import CarePlan, label_of
 
 from .models import load_scenarios
 from .runtime import build_agent
+from .tracing import build_tracer
 from .settings import get_settings
 
 
@@ -105,7 +106,15 @@ async def run(args: argparse.Namespace) -> None:
         for name, scenario in scenarios.items():
             print(f"{name:<10} {scenario['title']}: {scenario['proves']}")
         return
-    graph = build_agent(settings)
+    tracer = build_tracer(settings)
+    graph = build_agent(settings, tracer=tracer)
+    try:
+        await _converse(args, graph, scenarios)
+    finally:
+        tracer.flush()
+
+
+async def _converse(args: argparse.Namespace, graph, scenarios: dict[str, Any]) -> None:
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
     seen: set[str] = set()
     if args.scenario:
