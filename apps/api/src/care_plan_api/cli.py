@@ -18,6 +18,7 @@ from sune import CarePlan, label_of
 
 from .models import load_scenarios
 from .runtime import build_agent
+from .tracing import build_tracer
 from .settings import get_settings
 
 
@@ -43,8 +44,9 @@ def _print_new(result: dict[str, Any], seen: set[str]) -> None:
                 for option in args["options"]:
                     print(f"     [{option['value']}] {option['label']}")
             elif call["name"] == "show_followups":
+                kind = "refine" if args.get("purpose") == "refine" else "question"
                 for question in args["questions"]:
-                    print(f"  [question {question['id']}] {question['stem']}")
+                    print(f"  [{kind} {question['id']}] {question['stem']}")
                     for choice in question["choices"]:
                         print(f"     [{choice['value']}] {choice['label']}")
             elif call["name"] == "ask_place":
@@ -105,11 +107,21 @@ async def run(args: argparse.Namespace) -> None:
         for name, scenario in scenarios.items():
             print(f"{name:<10} {scenario['title']}: {scenario['proves']}")
         return
-    graph = build_agent(settings)
+    tracer = build_tracer(settings)
+    graph = build_agent(settings, tracer=tracer)
+    try:
+        await _converse(args, graph, scenarios)
+    finally:
+        tracer.flush()
+
+
+async def _converse(args: argparse.Namespace, graph, scenarios: dict[str, Any]) -> None:
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
     seen: set[str] = set()
     if args.scenario:
         for turn in scenarios[args.scenario]["turns"]:
+            if "plan_done" in turn:
+                continue  # code starts it, after the add that covers every need
             if "next" in turn or "skip_place" in turn:
                 kind = "next_need" if "next" in turn else "skip_place"
                 print(f"\n  you tap> {'Next need' if kind == 'next_need' else 'Search without a place'}")

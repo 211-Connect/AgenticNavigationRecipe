@@ -9,27 +9,31 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
 from langchain_core.callbacks.manager import adispatch_custom_event
-from dataclasses import dataclass, field
-
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
-
 from sune import case_tool, catalogue_text
 
-from .offline import fixtures_dir
 from .agent_tools import agent_tools
+from .offline import fixtures_dir
 from .prompts import ACK_MAX_TOKENS, ACK_PROMPT, AGENT_PROMPT
 from .settings import Settings
+
+log = logging.getLogger(__name__)
 
 
 #: Ask for providers that answer fast. A preference, not a filter: a busy hour never fails a
 #: call. Seconds, at the 90th percentile of the provider's last 5 minutes.
 PREFERRED_MAX_LATENCY = {"p90": 2.5}
+
+#: At most this many listed providers are tried after a slow first try.
+MAX_PROVIDER_RETRIES = 2
 
 #: OpenRouter's automatic prompt caching (5 minutes by default).
 CACHE_CONTROL = {"type": "ephemeral"}
@@ -92,6 +96,8 @@ class OpenRouterModel:
         )
         self._acker = ChatOpenAI(temperature=0.3, streaming=True, **common)
         self._system = AGENT_PROMPT.format(catalogue=catalogue_text())
+        self._providers = [p.strip() for p in settings.openrouter_providers.split(",") if p.strip()]
+        self._timeout = settings.model_step_timeout_s
 
     @staticmethod
     def _body(config: RunnableConfig) -> dict[str, Any]:
@@ -125,10 +131,33 @@ class OpenRouterModel:
         )
         return AIMessage(content=str(message.content), id=message.id)
 
+    def _attempts(self, config: RunnableConfig) -> list[dict[str, Any]]:
+        """The bodies one agent step tries, in order. First the usual call, sticky to the
+        conversation's provider (its prompt cache is warm there). Then, when that is slow, each
+        listed provider by name, or else OpenRouter's fastest. A retry drops session_id: the
+        sticky provider is the one that was slow."""
+        first = self._body(config)
+        loose = {k: v for k, v in first.items() if k != "session_id"}
+        retries = [
+            {**loose, "provider": {**first["provider"], "order": [p], "allow_fallbacks": False}}
+            for p in self._providers[:MAX_PROVIDER_RETRIES]
+        ] or [{**loose, "provider": {**first["provider"], "sort": "latency"}}]
+        return [first, *retries]
+
     async def agent_step(self, step: AgentStep, config: RunnableConfig) -> AIMessage:
-        message = await self._agent.bind(extra_body=self._body(config)).ainvoke(
-            [SystemMessage(self._system), *step.messages], config=_quiet(config)
-        )
+        messages = [SystemMessage(self._system), *step.messages]
+        attempts = self._attempts(config)
+        for i, body in enumerate(attempts):
+            call = self._agent.bind(extra_body=body).ainvoke(messages, config=_quiet(config))
+            if i == len(attempts) - 1:
+                message = await call  # the last try waits as long as it takes
+                break
+            try:
+                message = await asyncio.wait_for(call, self._timeout)
+                break
+            except Exception as error:  # noqa: BLE001 - slow or failed: the next provider
+                log.warning("agent step try %d failed (%s); trying %s", i + 1,
+                            type(error).__name__, attempts[i + 1]["provider"])
         return AIMessage(content=str(message.content or ""), tool_calls=getattr(message, "tool_calls", None) or [])
 
 
@@ -165,7 +194,7 @@ class ScriptedModel:
 
     @classmethod
     def key_of(cls, turn: dict[str, Any]) -> str:
-        for trigger in ("next", "skip_place"):
+        for trigger in ("next", "skip_place", "plan_done"):
             if trigger in turn:
                 return f"{trigger}:{turn[trigger]}"
         if "taps" in turn:
@@ -195,7 +224,8 @@ class ScriptedModel:
 
     async def agent_step(self, step: AgentStep, config: RunnableConfig) -> AIMessage:
         turn = self.turn_for(step.last_text, step.taps, step.trigger, step.focus)
-        steps = (turn or {}).get("steps") or UNSURE_STEPS
+        closing = (step.trigger or "").startswith("plan_done")
+        steps = (turn or {}).get("steps") or (CLOSING_STEPS if closing else UNSURE_STEPS)
         # The first step "reads"; the last one, present_plan, takes as long as a written reply.
         if step.step == 0 and self._read_delay:
             await asyncio.sleep(self._read_delay)
@@ -210,6 +240,11 @@ class ScriptedModel:
             ],
         )
 
+
+#: What the scripted model says when the plan covers every need and its scenario has no closing.
+CLOSING_STEPS: list[list[dict[str, Any]]] = [[{"name": "present_plan", "args": {
+    "message": "Your plan is ready. The page can make it a PDF for you.", "service_ids": [],
+}}]]
 
 #: What the scripted model does with words it does not know: ask, then end the turn.
 UNSURE_STEPS: list[list[dict[str, Any]]] = [

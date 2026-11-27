@@ -14,12 +14,11 @@ from __future__ import annotations
 from typing import Literal
 
 from pydantic import BaseModel, Field
-
 from sune import CarePlan, Resource, V2Call
 
 SHOW_RESOURCES = "show_resources"
 SHOW_EMERGENCY = "show_emergency"
-#: V2's emergency question, drawn the moment triage returns (its args are a QuestionPayload).
+#: V2's safety check, drawn the moment triage returns (its args are a SafetyCheckArgs).
 #: The interrupt that follows at the end of the run takes the answer.
 ASK_EMERGENCY = "ask_emergency"
 #: Follow-up questions the model wrote in OpenUI Lang, checked and rewritten by code.
@@ -76,6 +75,8 @@ class AskPlaceArgs(BaseModel):
     kind: Literal["visit", "comes_to_you"] = "visit"
     stem: str
     note: str
+    #: In danger: offered after the hotlines and the list, which never waited for it.
+    optional: bool = False
 
 
 class FollowUpChoice(BaseModel):
@@ -83,9 +84,16 @@ class FollowUpChoice(BaseModel):
     value: str
 
 
+#: `clarify`: asked now, because the search needs the answer. `refine`: offered after a list,
+#: in the "We may be able to find better help" card, to narrow the need or find others.
+#: `explore`: once the plan covers every need, longer-term help to look at next.
+FollowUpPurpose = Literal["clarify", "refine", "explore"]
+
+
 class FollowUpQuestion(BaseModel):
     #: Unique in the conversation: `fq-1`, `fq-2`. A tap names it.
     id: str
+    purpose: FollowUpPurpose = "clarify"
     stem: str
     choices: list[FollowUpChoice] = Field(default_factory=list)
     multi: bool = False
@@ -95,31 +103,32 @@ class ShowFollowupsArgs(BaseModel):
     """Follow-up questions. The model wrote them; code checked them against the library."""
 
     questions: list[FollowUpQuestion] = Field(default_factory=list)
+    purpose: FollowUpPurpose = "clarify"
+    #: `refine` only: the need whose list the questions are about.
+    need_code: str | None = None
     #: The same questions as OpenUI Lang (FollowUps, Question, Choice, OwnWords), written by
     #: code from what it parsed. `questions[i]` is the i-th Question in it.
     ui: str = ""
 
 
-class QuestionOption(BaseModel):
+class SafetyOption(BaseModel):
     label: str
+    #: An urgency code (`U-0` is "Yes, I am in danger"). Code applies it; no model reads it.
     value: str
-    parameter: Literal["needs", "passed_needs", "urgency"]
     description: str | None = None
-    results_count: int | None = None
 
 
-class QuestionPayload(BaseModel):
-    """V2's emergency question (the `ask_emergency` card). Stem, options and hotlines are V2's own."""
+class SafetyCheckArgs(BaseModel):
+    """V2's safety check, the `ask_emergency` card: a safety valve, not how the agent asks.
 
-    kind: Literal["emergency", "question"]
+    The agent's own questions are follow-ups (`show_followups`). This one comes from V2's
+    emergency detection on the person's words (triage). Stem, options and hotlines are V2's own.
+    """
+
     id: str
-    type: Literal["emergency", "urgency", "need"]
     placement: Placement
     stem: str
-    options: list[QuestionOption] = Field(default_factory=list)
-    multi_select: bool = False
-    allow_other: bool = False
-    none_of_these: bool = False
+    options: list[SafetyOption] = Field(default_factory=list)
     hotlines: list[Hotline] = Field(default_factory=list)
     v2_url: str | None = None
 
@@ -170,7 +179,7 @@ class UiContract(BaseModel):
     state: SharedState
     show_resources: ShowResourcesArgs
     show_emergency: ShowEmergencyArgs
-    ask_emergency: QuestionPayload
+    ask_emergency: SafetyCheckArgs
     show_followups: ShowFollowupsArgs
     ask_place: AskPlaceArgs
     tap: Tap

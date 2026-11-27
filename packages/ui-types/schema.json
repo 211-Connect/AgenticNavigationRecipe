@@ -65,6 +65,11 @@
           "title": "Note",
           "type": "string"
         },
+        "optional": {
+          "default": false,
+          "title": "Optional",
+          "type": "boolean"
+        },
         "stem": {
           "title": "Stem",
           "type": "string"
@@ -169,6 +174,11 @@
         "place_declined": {
           "default": false,
           "title": "Place Declined",
+          "type": "boolean"
+        },
+        "ready": {
+          "default": false,
+          "title": "Ready",
           "type": "boolean"
         },
         "retired": {
@@ -288,6 +298,55 @@
       "title": "CodeNote",
       "type": "object"
     },
+    "ContactLine": {
+      "properties": {
+        "email": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Email"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "phones": {
+          "items": {
+            "$ref": "#/$defs/PhoneLine"
+          },
+          "title": "Phones",
+          "type": "array"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        }
+      },
+      "title": "ContactLine",
+      "type": "object"
+    },
     "FollowUpChoice": {
       "properties": {
         "label": {
@@ -323,6 +382,16 @@
           "default": false,
           "title": "Multi",
           "type": "boolean"
+        },
+        "purpose": {
+          "default": "clarify",
+          "enum": [
+            "clarify",
+            "refine",
+            "explore"
+          ],
+          "title": "Purpose",
+          "type": "string"
         },
         "stem": {
           "title": "Stem",
@@ -383,6 +452,43 @@
         "state"
       ],
       "title": "IntentEcho",
+      "type": "object"
+    },
+    "PhoneLine": {
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "number": {
+          "title": "Number",
+          "type": "string"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Type"
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "title": "PhoneLine",
       "type": "object"
     },
     "Place": {
@@ -616,147 +722,6 @@
       "title": "PlanNeed",
       "type": "object"
     },
-    "QuestionOption": {
-      "properties": {
-        "description": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Description"
-        },
-        "label": {
-          "title": "Label",
-          "type": "string"
-        },
-        "parameter": {
-          "enum": [
-            "needs",
-            "passed_needs",
-            "urgency"
-          ],
-          "title": "Parameter",
-          "type": "string"
-        },
-        "results_count": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Results Count"
-        },
-        "value": {
-          "title": "Value",
-          "type": "string"
-        }
-      },
-      "required": [
-        "label",
-        "value",
-        "parameter"
-      ],
-      "title": "QuestionOption",
-      "type": "object"
-    },
-    "QuestionPayload": {
-      "description": "V2's emergency question (the `ask_emergency` card). Stem, options and hotlines are V2's own.",
-      "properties": {
-        "allow_other": {
-          "default": false,
-          "title": "Allow Other",
-          "type": "boolean"
-        },
-        "hotlines": {
-          "items": {
-            "$ref": "#/$defs/Hotline"
-          },
-          "title": "Hotlines",
-          "type": "array"
-        },
-        "id": {
-          "title": "Id",
-          "type": "string"
-        },
-        "kind": {
-          "enum": [
-            "emergency",
-            "question"
-          ],
-          "title": "Kind",
-          "type": "string"
-        },
-        "multi_select": {
-          "default": false,
-          "title": "Multi Select",
-          "type": "boolean"
-        },
-        "none_of_these": {
-          "default": false,
-          "title": "None Of These",
-          "type": "boolean"
-        },
-        "options": {
-          "items": {
-            "$ref": "#/$defs/QuestionOption"
-          },
-          "title": "Options",
-          "type": "array"
-        },
-        "placement": {
-          "enum": [
-            "popup",
-            "before_results",
-            "with_results"
-          ],
-          "title": "Placement",
-          "type": "string"
-        },
-        "stem": {
-          "title": "Stem",
-          "type": "string"
-        },
-        "type": {
-          "enum": [
-            "emergency",
-            "urgency",
-            "need"
-          ],
-          "title": "Type",
-          "type": "string"
-        },
-        "v2_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "V2 Url"
-        }
-      },
-      "required": [
-        "kind",
-        "id",
-        "type",
-        "placement",
-        "stem"
-      ],
-      "title": "QuestionPayload",
-      "type": "object"
-    },
     "Resource": {
       "description": "One service at one location, as a card shows it. Built from a V2 hit's `_source`.",
       "properties": {
@@ -817,6 +782,17 @@
           ],
           "default": null,
           "title": "Description"
+        },
+        "details": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResourceDetails"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "directions_url": {
           "anyOf": [
@@ -969,6 +945,30 @@
           "default": null,
           "title": "Schedule"
         },
+        "serves_area": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Serves Area"
+        },
+        "service_at_location_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Service At Location Id"
+        },
         "service_key": {
           "anyOf": [
             {
@@ -1004,6 +1004,385 @@
         "name"
       ],
       "title": "Resource",
+      "type": "object"
+    },
+    "ResourceDetails": {
+      "description": "The full record behind a hit, as Norse's resource page shows it.\n\nFetched from `POST /resource/batch` (Norse-API), only for the services the agent put\non the person's list, so the search itself stays one call. Every value is the record's\nown text; nothing here is written by the model.",
+      "properties": {
+        "accessibility": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Accessibility"
+        },
+        "address": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Address"
+        },
+        "alert": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Alert"
+        },
+        "application_process": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Application Process"
+        },
+        "attribution": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attribution"
+        },
+        "categories": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Categories",
+          "type": "array"
+        },
+        "contacts": {
+          "items": {
+            "$ref": "#/$defs/ContactLine"
+          },
+          "title": "Contacts",
+          "type": "array"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "eligibility": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eligibility"
+        },
+        "email": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Email"
+        },
+        "fees": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fees"
+        },
+        "hours": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hours"
+        },
+        "interpretation_services": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Interpretation Services"
+        },
+        "languages": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Languages",
+          "type": "array"
+        },
+        "last_assured": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Last Assured"
+        },
+        "location_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location Name"
+        },
+        "organization_description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Organization Description"
+        },
+        "organization_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Organization Name"
+        },
+        "organization_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Organization Url"
+        },
+        "page_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page Url"
+        },
+        "phones": {
+          "items": {
+            "$ref": "#/$defs/PhoneLine"
+          },
+          "title": "Phones",
+          "type": "array"
+        },
+        "required_documents": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Required Documents",
+          "type": "array"
+        },
+        "service_area": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Service Area"
+        },
+        "service_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Service Name"
+        },
+        "transportation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Transportation"
+        },
+        "website": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Website"
+        }
+      },
+      "title": "ResourceDetails",
+      "type": "object"
+    },
+    "SafetyCheckArgs": {
+      "description": "V2's safety check, the `ask_emergency` card: a safety valve, not how the agent asks.\n\nThe agent's own questions are follow-ups (`show_followups`). This one comes from V2's\nemergency detection on the person's words (triage). Stem, options and hotlines are V2's own.",
+      "properties": {
+        "hotlines": {
+          "items": {
+            "$ref": "#/$defs/Hotline"
+          },
+          "title": "Hotlines",
+          "type": "array"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/SafetyOption"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "placement": {
+          "enum": [
+            "popup",
+            "before_results",
+            "with_results"
+          ],
+          "title": "Placement",
+          "type": "string"
+        },
+        "stem": {
+          "title": "Stem",
+          "type": "string"
+        },
+        "v2_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "V2 Url"
+        }
+      },
+      "required": [
+        "id",
+        "placement",
+        "stem"
+      ],
+      "title": "SafetyCheckArgs",
+      "type": "object"
+    },
+    "SafetyOption": {
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ],
+      "title": "SafetyOption",
       "type": "object"
     },
     "SearchSignal": {
@@ -1181,6 +1560,28 @@
     "ShowFollowupsArgs": {
       "description": "Follow-up questions. The model wrote them; code checked them against the library.",
       "properties": {
+        "need_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Need Code"
+        },
+        "purpose": {
+          "default": "clarify",
+          "enum": [
+            "clarify",
+            "refine",
+            "explore"
+          ],
+          "title": "Purpose",
+          "type": "string"
+        },
         "questions": {
           "items": {
             "$ref": "#/$defs/FollowUpQuestion"
@@ -1329,7 +1730,9 @@
             "search",
             "emergency_check",
             "place_lookup",
-            "place_outline"
+            "place_outline",
+            "resource_details",
+            "tenant_states"
           ],
           "title": "Purpose",
           "type": "string"
@@ -1404,7 +1807,7 @@
       "$ref": "#/$defs/Action"
     },
     "ask_emergency": {
-      "$ref": "#/$defs/QuestionPayload"
+      "$ref": "#/$defs/SafetyCheckArgs"
     },
     "ask_place": {
       "$ref": "#/$defs/AskPlaceArgs"

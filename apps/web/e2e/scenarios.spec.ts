@@ -172,6 +172,28 @@ test('the count is what the agent kept, and paging shows only when there is more
   await expect(page.getByTestId('pager')).toHaveCount(0);
 });
 
+test('Details shows the full record of a listed service, from the list and from the plan', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'The veteran' }).click();
+  const first = page.getByTestId('result').first();
+  await first.getByTestId('result-open').click();
+  await first.getByTestId('result-more').click();
+  const details = page.getByTestId('resource-details');
+  await expect(details).toBeVisible();
+  await expect(details).toContainText('Veterans Housing and Employment Program');
+  await expect(details).toContainText('Source: Washington 211');
+  // The record was fetched for the listed services (offline: built from the recorded hits).
+  await expect(details.getByTestId('details-partial')).toHaveCount(0);
+  await expect(details.getByRole('link', { name: 'Call' })).toHaveAttribute('href', /^tel:\d+/);
+  // Add from the sheet, then open the same record from the plan.
+  await details.getByTestId('result-add').click();
+  await expect(details).toHaveCount(0);
+  const sheet = page.getByTestId('care-plan-sheet');
+  await expect(sheet).toBeVisible();
+  await sheet.getByTestId('plan-resource-details').first().click();
+  await expect(page.getByTestId('resource-details')).toContainText('Veterans Housing and Employment Program');
+});
+
 test('the plan shares by email, text or PDF, and a second add says so with Undo', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'The veteran' }).click();
@@ -182,6 +204,10 @@ test('the plan shares by email, text or PDF, and a second add says so with Undo'
   await expect(share.getByRole('link', { name: 'Email' })).toHaveAttribute('href', /^mailto:\?subject=Care%20plan&body=.*Veterans%20Housing/);
   await expect(share.getByRole('link', { name: 'Text' })).toHaveAttribute('href', /^sms:\?&body=/);
   await expect(share.getByRole('button', { name: 'PDF' })).toBeEnabled();
+  // The PDF is made in the browser and saved: no print dialog, nothing sent.
+  const download = page.waitForEvent('download');
+  await share.getByRole('button', { name: 'PDF' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^care-plan-\d{4}-\d{2}-\d{2}\.pdf$/);
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   // The second add does not open the plan: a note says what was added, with Undo.
@@ -317,7 +343,12 @@ test('the emergency question is a card at once, and a popup once the agent agree
   await danger.getByRole('button', { name: 'Continue to results' }).click();
   await expect(page.getByTestId('emergency').first()).toContainText('Call 988');
   await expect(page.getByTestId('result').first()).toBeVisible();
-  await expect(page.getByTestId('ask-place')).toHaveCount(0);
+  // The list never waited for a place. Now the place is offered, to find what is closest.
+  const offer = page.getByTestId('ask-place');
+  await expect(offer).toContainText('Want places closest to you?');
+  await expect(offer).toContainText('The numbers above are open now.');
+  await expect(offer.getByTestId('skip-place')).toHaveText('Keep this list');
+  await expect(page.getByTestId('result').first()).toBeVisible();
   // One safety question, answered once.
   await expect(page.getByTestId('emergency-popup')).toHaveCount(0);
   const plan = await openPlan(page);
@@ -434,6 +465,51 @@ test('one service at two offices: pick the easiest from the map, the agent\'s qu
   await row.getByTestId('result-add').click();
   const plan = page.getByTestId('care-plan-sheet'); // the first add opens it
   await expect(plan.getByTestId('plan-resource')).toContainText('Seattle office');
+});
+
+test('after the list, the corner offers refining questions once, and its X closes it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'WIC office' }).click();
+  await answerPlace(page, '98101');
+  await expect(page.getByTestId('result').first()).toBeVisible();
+  const refine = page.getByTestId('refine');
+  await expect(refine).toContainText('We may be able to find better help.');
+  await expect(refine).toContainText('2 quick questions');
+  // The corner holds one card at a time: no 211 handoff beside it.
+  await expect(page.getByTestId('handoff-211')).toHaveCount(0);
+  // Closed, the questions show only on a tap.
+  await expect(refine.getByTestId('followups')).toHaveCount(0);
+  await refine.getByTestId('refine-open').click();
+  await expect(refine.getByTestId('followups')).toContainText('Who is the WIC help for?');
+  await expect(refine.getByTestId('followups')).toContainText('Is anything else hard right now?');
+  // The clarifying question stays where it was, under the need.
+  await expect(page.getByTestId('followups').first()).toBeVisible();
+  await refine.getByRole('button', { name: 'Close' }).click();
+  await expect(refine).toHaveCount(0);
+});
+
+test('once every need has a service, the corner offers the PDF and what to look at next', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'WIC office' }).click();
+  await answerPlace(page, '98101');
+  await page.getByTestId('result-open').first().click();
+  await page.getByTestId('result-add').first().click();
+  // The first add opens the plan; the agent then closes the plan in the same run.
+  await expect(page.getByTestId('care-plan-sheet')).toBeVisible();
+  await closePlan(page);
+  const ready = page.getByTestId('plan-ready');
+  await expect(ready).toContainText('Your care plan is ready.');
+  // The refining questions give way: the corner holds one card.
+  await expect(page.getByTestId('refine')).toHaveCount(0);
+  // Looking further: a broadening choice, and a question answered in the person's own words.
+  await expect(ready).toContainText('After WIC, would help paying for groceries every month help too?');
+  await expect(ready.getByPlaceholder('Type your answer…')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await ready.getByTestId('plan-ready-pdf').click();
+  expect((await download).suggestedFilename()).toMatch(/^care-plan-.*\.pdf$/);
+  // A yes adds that need to the plan, to work on next.
+  await ready.getByRole('button', { name: 'Yes, money for food' }).click();
+  await expect(page.getByTestId('need-steps').locator('[data-need="N-FOD-01"]')).toBeVisible();
 });
 
 test('new chat starts over: an empty screen and a fresh care plan on the server', async ({ page }) => {

@@ -6,9 +6,9 @@ import json
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
-
 from care_plan_api.graph import FALLBACK_MESSAGE, SEARCH_LIMIT, STEP_LIMIT
 from care_plan_api.models import CANNED_ACK
+from care_plan_api.plan_ops import area_contains, rank_by_area, sune_map
 
 from .support import NO_PLACE, SCENARIOS, CountingModel, Session, call, script, user_text
 
@@ -27,6 +27,8 @@ async def play(name: str) -> Session:
     """A whole scenario: its words, its taps and its buttons, in order."""
     s = Session()
     for turn in SCENARIOS[name]["turns"]:
+        if "plan_done" in turn:
+            continue  # code starts it, after the add that covers every need
         if "next" in turn:
             await s.next_need()
         elif "skip_place" in turn:
@@ -176,6 +178,239 @@ async def test_search_without_a_place_never_asks_again():
     assert len(s.tool_calls("ask_place")) == 1  # the first one only
 
 
+async def test_a_plan_presented_without_a_search_still_asks_where():
+    # Seen live (LangSmith, 2026-11-27): on "Where is the WIC office?" the model asked a
+    # follow-up and presented with no search, so the place was never asked for.
+    model = script(WIC, [WIC_CASE, call("ask_followups", program=(
+        'root = FollowUps([q1], w)\nq1 = Question("Who is the WIC help for?", [c1, c2], false)\n'
+        'c1 = Choice("Me", "me")\nc2 = Choice("My child", "child")\nw = OwnWords()')),
+        call("present_plan", message="I can find the closest WIC office.")])
+    s = Session(model)
+    await s.say(WIC)
+    assert s.calls("search") == []
+    (asked,) = s.tool_calls("ask_place")
+    assert asked["args"]["need_code"] == "N-FOD-02"
+    # Asked once: the next turn's place gate does not ask again.
+    assert "N-FOD-02" in (await s.state())["place_asked"]
+
+
+async def test_a_county_name_two_states_share_is_the_one_the_services_are_in():
+    # Seen live (LangSmith, 2026-11-27, twice): "King County" matched King County, TX and WA,
+    # and the agent asked "Which King County?" though every service found was in WA.
+    turns = [dict(t) for t in SCENARIOS["veteran"]["turns"]]
+    turns[2] = {"user": "King County", "focus": "N-WRK-01",
+                "steps": [[call("find_place", words="King County")],
+                          [call("present_plan", message="Here is job help in King County.")]]}
+    s = Session(CountingModel({"veteran": {"turns": turns}}))
+    await s.say(user_text("veteran"))
+    await s.next_need()
+    await s.say("King County")
+    assert s.plan.place is not None and s.plan.place.region == ["county:53033"]
+    assert s.tool_calls("ask_followups") == []
+
+
+async def test_the_notes_say_no_place_card_comes_for_help_by_phone_or_online():
+    # Seen live (LangSmith, 2026-11-27, twice): for rent help (no place needed) the model said
+    # "Pick your area on the place card", and no place card is ever drawn for it.
+    s = Session()
+    await s.say(user_text("veteran"))
+    notes = [" ".join(str(m.content) for m in step.messages) for step in s.model.seen]
+    assert any("code shows no place card" in n for n in notes)
+
+
+async def test_the_notes_say_when_no_need_waits():
+    # Seen live (LangSmith, 2026-11-27): on the last need the model said "tap Next need and
+    # I'll keep going", with nothing left to go to.
+    s = await play("hospital")
+    last = " ".join(str(m.content) for m in s.model.seen[-1].messages)
+    assert "No need waits after this one" in last
+    first = " ".join(str(m.content) for m in s.model.seen[0].messages)
+    assert "No need waits after this one" not in first
+
+
+REFINE = (
+    'root = FollowUps([q1, q2], w)\n'
+    'q1 = Question("Who is the WIC help for?", [c1, c2], false)\n'
+    'c1 = Choice("Me, I am pregnant", "pregnant")\nc2 = Choice("My child under 5", "child")\n'
+    'q2 = Question("Do you have a safe place to sleep tonight?", [c3, c4], false)\n'
+    'c3 = Choice("Yes", "housed")\nc4 = Choice("No", "N-HOU-01")\nw = OwnWords()'
+)
+
+
+def wic_with_refine() -> CountingModel:
+    """WIC searched with no place, then a list with refining questions."""
+    return script(WIC, [WIC_CASE, WIC_SEARCH], [call("present_plan", message="Here are WIC offices.", refine=REFINE)])
+
+
+def refine_cards(s: Session) -> list[dict]:
+    return [c["args"] for c in s.tool_calls("show_followups") if c["args"].get("purpose") == "refine"]
+
+
+async def test_refining_questions_come_after_the_list_once_per_need():
+    s = Session(wic_with_refine())
+    await s.say(WIC, care_plan=NO_PLACE)
+    (card,) = refine_cards(s)
+    assert card["need_code"] == "N-FOD-02"
+    assert [q["purpose"] for q in card["questions"]] == ["refine", "refine"]
+    # Drawn after the list and the message: the list never waits on them.
+    names = [c["name"] for c in s.tool_calls()]
+    assert names.index("show_followups") > names.index("show_resources")
+    assert (await s.state())["refine_offered"] == ["N-FOD-02"]
+    # Once per need: the next list for the same need offers none (the result holds the whole
+    # conversation, so still one card).
+    await s.say(WIC, care_plan=NO_PLACE)
+    assert len(refine_cards(s)) == 1
+
+
+async def test_no_refining_questions_without_a_list_or_in_danger():
+    words_only = script(WIC, [WIC_CASE], [call("present_plan", message="Tell me more.", refine=REFINE)])
+    s = Session(words_only)
+    await s.say(WIC, care_plan=NO_PLACE)
+    assert refine_cards(s) == []
+    unsafe = user_text("unsafe")
+    danger = script(unsafe, [call("update_case", needs=[{"code": "N-SAF-01", "urgency": "U-X"}]),
+                             call("search_v2", needs=["N-SAF-01"], urgency="U-0",
+                                  query="domestic violence shelter safety planning")],
+                    [call("present_plan", message="These can help tonight.", refine=REFINE)])
+    s = Session(danger)
+    await s.say(unsafe, care_plan={"danger": True})
+    assert s.tool_calls("show_resources") and refine_cards(s) == []
+
+
+async def test_a_refining_answer_reaches_the_agent_marked_as_refining():
+    s = Session(wic_with_refine())
+    await s.say(WIC, care_plan=NO_PLACE)
+    await s.tap_followup("child")
+    notes = " ".join(str(m.content) for m in s.model.seen[-1].messages)
+    assert "Who is the WIC help for? (refining the list) -> My child under 5" in notes
+
+
+def test_the_sune_map_around_a_need():
+    around = sune_map("N-FOD-01")
+    # Next door: the other needs of the same tier-1 category, not the need itself.
+    assert "N-FOD-02" in around["next_door"] and "N-FOD-04" in around["next_door"]
+    assert "N-FOD-01" not in around["next_door"]
+    # More general: the category, then the general help code widens to.
+    assert around["general"] == ["N-FOD", "N-ACC-02", "N-MON-01"]
+    assert sune_map("N-ACC-02")["general"] == ["N-ACC", "N-MON-01"]  # never itself
+
+
+async def test_the_step_that_lists_services_sees_the_sune_map():
+    s = Session(wic_with_refine())
+    await s.say(WIC, care_plan=NO_PLACE)
+    notes = " ".join(str(m.content) for m in s.model.seen[-1].messages)
+    assert "SUNE around N-FOD-02" in notes
+    assert "N-FOD-01 Money for Food" in notes and "N-ACC-02 Someone to Help Me Through It" in notes
+
+
+async def test_a_broadening_tap_on_a_need_code_adds_that_need_to_wait():
+    s = Session(wic_with_refine())
+    await s.say(WIC, care_plan=NO_PLACE)
+    await s.tap_followup("N-HOU-01")
+    shelter = s.plan.need("N-HOU-01")
+    assert shelter is not None and shelter.origin == "answer"
+    # One problem at a time: added in code, it waits; WIC stays the active need.
+    assert s.plan.focus == "N-FOD-02" and shelter.status == "waiting"
+
+
+async def test_adding_a_service_for_the_last_open_need_closes_with_an_exploring_question():
+    explore = (
+        'root = FollowUps([q1, q2], w)\n'
+        'q1 = Question("Would ongoing help at home make things easier?", [c1, c2], false)\n'
+        'c1 = Choice("Yes, help at home", "N-DLC-01")\nc2 = Choice("No, thank you", "none")\n'
+        'q2 = Question("Is there anything else you are worried about for later?", [], false)\nw = OwnWords()'
+    )
+    model = script(WIC, [WIC_CASE, WIC_SEARCH], [call("present_plan", message="Here are WIC offices.")])
+    model._turns["plan_done:N-FOD-02"] = {"steps": [[call(
+        "present_plan", message="Your plan is ready. I can make it a PDF for you.", refine=explore)]]}
+    s = Session(model)
+    await s.say(WIC, care_plan=NO_PLACE)
+    first = s.plan.need("N-FOD-02").shown[0]
+    await s.act(type="add", resource_id=first, need_code="N-FOD-02")
+    cards = [c["args"] for c in s.tool_calls("show_followups") if c["args"].get("purpose") == "explore"]
+    assert len(cards) == 1 and cards[0]["need_code"] is None
+    # A question with no choices is answered in the person's own words.
+    assert [len(q["choices"]) for q in cards[0]["questions"]] == [2, 0]
+    assert s.replies()[-1] == "Your plan is ready. I can make it a PDF for you."
+    assert s.plan.ready is True
+    # Once a conversation: another add closes nothing again.
+    steps = s.model.steps
+    await s.act(type="add", resource_id=s.plan.need("N-FOD-02").shown[1], need_code="N-FOD-02")
+    assert s.model.steps == steps
+
+
+async def test_no_closing_while_a_need_still_has_nothing():
+    s = Session()
+    await s.say(user_text("veteran"))
+    rent = s.plan.need("N-HOU-02")
+    steps = s.model.steps
+    await s.act(type="add", resource_id=rent.shown[0], need_code="N-HOU-02")
+    # Jobs waits with nothing added: an add is code only, no model call.
+    assert s.model.steps == steps
+
+
+async def test_yes_i_am_in_danger_searches_with_u0_and_shows_v2s_hotlines_in_code():
+    # Seen live (LangSmith, 2026-11-27, 4 of 5 runs): after the U-0 tap the model presented the
+    # same list without a search, so no U-0 search ran and V2's hotline card never came.
+    turns = [dict(t) for t in SCENARIOS["unsafe"]["turns"]]
+    turns[1] = {"taps": ["U-0"], "steps": [[call("present_plan", message="These people can help tonight.")]]}
+    s = Session(CountingModel({"unsafe": {"turns": turns}}))
+    await s.say(user_text("unsafe"))
+    asked = (await s.state())["triage_question"]["id"]
+    await s.tap_emergency("U-0")
+    danger = [c for c in s.calls("search") if params(c["url"]).get("urgency") == "U-0"]
+    assert danger and params(danger[0]["url"])["needs"] == "N-SAF-01"
+    (card,) = [c["args"] for c in s.tool_calls("show_emergency")]
+    assert card["replaces"] == asked and card["hotlines"]
+    # The need says what the person said: the header reads "Immediate danger".
+    assert s.plan.need("N-SAF-01").urgency == "U-0"
+
+
+async def test_the_hotline_card_is_drawn_once_when_the_agent_searches_too():
+    s = await play("unsafe")  # its tap turn searches with U-0 itself
+    assert len(s.tool_calls("show_emergency")) == 1
+
+
+KING_AREA = {"type": "Polygon", "coordinates": [[[-122.6, 47.1], [-121.0, 47.1], [-121.0, 47.8], [-122.6, 47.8], [-122.6, 47.1]]]}
+KITSAP_AREA = {"type": "MultiPolygon", "coordinates": [[[[-123.0, 47.4], [-122.5, 47.4], [-122.5, 47.9], [-123.0, 47.9], [-123.0, 47.4]]]]}
+SEATTLE_POINT = (-122.33, 47.61)
+
+
+def test_a_point_is_in_a_service_area_or_not():
+    assert area_contains(KING_AREA, SEATTLE_POINT) is True
+    assert area_contains(KITSAP_AREA, SEATTLE_POINT) is False
+    assert area_contains(None, SEATTLE_POINT) is None  # no area on the record: not known
+
+
+def test_services_without_a_pin_that_do_not_serve_the_area_go_last():
+    from sune import Resource
+
+    pool = {
+        "a": Resource(id="a", name="Kitsap only", virtual=True),
+        "b": Resource(id="b", name="King and Pierce", virtual=True),
+        "c": Resource(id="c", name="A shelter with a pin", coords=(-122.3, 47.6)),
+        "d": Resource(id="d", name="No area on record", virtual=True),
+    }
+    areas = {"a": KITSAP_AREA, "b": KING_AREA}
+    order = rank_by_area(["a", "b", "c", "d"], pool, areas, SEATTLE_POINT)
+    # The agent's order stays, except that one known not to serve the area moves to the end.
+    assert order == ["b", "c", "d", "a"]
+    assert (pool["a"].serves_area, pool["b"].serves_area, pool["c"].serves_area, pool["d"].serves_area) == (
+        False, True, None, None)
+    # With no place yet, nothing moves and nothing is said.
+    assert rank_by_area(["a", "b"], pool, areas, None) == ["a", "b"]
+
+
+async def test_in_danger_the_area_is_offered_after_the_hotlines_never_waited_for():
+    s = await play("unsafe")
+    offers = [c["args"] for c in s.tool_calls("ask_place") if c["args"].get("optional")]
+    assert len(offers) == 1
+    assert "closest" in offers[0]["stem"].lower()
+    # Results were never held back for it.
+    names = [c["name"] for c in s.tool_calls()]
+    assert names.index("show_resources") < names.index("ask_place")
+
+
 async def test_a_new_need_said_later_becomes_the_active_one():
     s = Session()
     await s.say(user_text("veteran"))
@@ -267,7 +502,7 @@ async def test_the_emergency_question_comes_first_with_v2s_own_hotlines():
     names = [c["name"] for c in s.tool_calls()]
     assert names[0] == "ask_emergency" and "show_resources" in names
     question = s.tool_calls("ask_emergency")[0]["args"]
-    assert (question["kind"], question["placement"]) == ("emergency", "popup")
+    assert question["placement"] == "popup"
     assert question["hotlines"] == [
         {"label": "Suicide and Crisis Lifeline", "number": "988"},
         {"label": "Emergency", "number": "911"},

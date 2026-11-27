@@ -1,18 +1,19 @@
 'use client';
 
-import { Check, ChevronLeft, ChevronRight, Code, Expand, ExternalLink, MapPin, MonitorSmartphone, Phone, Plus, Search, TriangleAlert, Users, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Code, Expand, ExternalLink, FileText, MapPin, MapPinned, MonitorSmartphone, Phone, Plus, Search, TriangleAlert, Users, X } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 
-import type { PlanNeed, SearchSignal } from '@care-plan/ui-types';
+import type { PlanNeed, Resource, SearchSignal } from '@care-plan/ui-types';
 
+import { ResourceDetailsSheet } from '@/components/resource-details';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useCarePlan } from '@/lib/care-plan-context';
 import { useHighlight } from '@/lib/highlight';
+import { telHref } from '@/lib/details';
 import { groupsOf, placeOf, type ServiceGroup } from '@/lib/plan';
 import { cn } from '@/lib/utils';
 import { reasonsOf, searchOf, type Reason } from '@/lib/why';
 
-const telHref = (phone: string) => `tel:${phone.replace(/[^0-9+]/g, '')}`;
 /** How long a service the agent just put on the list is marked new. */
 const FRESH_MS = 8000;
 
@@ -42,6 +43,7 @@ const REASON_ICON: Record<Reason['kind'], React.ReactNode> = {
   also: <Plus className="size-3" aria-hidden="true" />,
   distance: <MapPin className="size-3" aria-hidden="true" />,
   virtual: <MonitorSmartphone className="size-3" aria-hidden="true" />,
+  area: <MapPinned className="size-3" aria-hidden="true" />,
   ages: <Users className="size-3" aria-hidden="true" />,
 };
 
@@ -66,6 +68,26 @@ function WhyChips({ reasons }: { reasons: Reason[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Call is a tel: link and Directions a maps link; neither goes through the agent. */
+function CallAndDirections({ resource }: { resource: Resource }) {
+  return (
+    <>
+      {resource.phone && (
+        <a href={telHref(resource.phone)} title={resource.phone} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+          <Phone className="size-3.5" aria-hidden="true" />
+          Call
+        </a>
+      )}
+      {resource.directions_url && (
+        <a href={resource.directions_url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+          <MapPin className="size-3.5" aria-hidden="true" />
+          Directions
+        </a>
+      )}
+    </>
   );
 }
 
@@ -116,6 +138,21 @@ function ResultRow({ group, need, needs, isNew }: { group: ServiceGroup; need: P
   const addedElsewhere = !addedHere && (need.resources ?? []).some((r) => group.locations.some((l) => l.id === r.id));
   const lit = highlighted != null && group.locations.some((l) => l.id === highlighted);
   const showOrg = resource.organization && !resource.name.includes(resource.organization);
+  const [details, setDetails] = useState(false);
+  const addButton = (after?: () => void) => (
+    <Button
+      size="sm"
+      disabled={running || addedHere}
+      data-testid="result-add"
+      onClick={() => {
+        after?.();
+        act({ type: 'add', resource_id: resource.id, need_code: need.code });
+      }}
+    >
+      {addedHere ? <Check className="size-3.5" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
+      {addedHere ? 'Added' : addedElsewhere ? 'Add this location' : 'Add to plan'}
+    </Button>
+  );
   return (
     <li
       data-testid="result"
@@ -190,27 +227,12 @@ function ResultRow({ group, need, needs, isNew }: { group: ServiceGroup; need: P
             </dl>
           )}
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              size="sm"
-              disabled={running || addedHere}
-              data-testid="result-add"
-              onClick={() => act({ type: 'add', resource_id: resource.id, need_code: need.code })}
-            >
-              {addedHere ? <Check className="size-3.5" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
-              {addedHere ? 'Added' : addedElsewhere ? 'Add this location' : 'Add to plan'}
+            {addButton()}
+            <Button variant="outline" size="sm" data-testid="result-more" onClick={() => setDetails(true)}>
+              <FileText className="size-3.5" aria-hidden="true" />
+              Details
             </Button>
-            {resource.phone && (
-              <a href={telHref(resource.phone)} title={resource.phone} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-                <Phone className="size-3.5" aria-hidden="true" />
-                Call
-              </a>
-            )}
-            {resource.directions_url && (
-              <a href={resource.directions_url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-                <MapPin className="size-3.5" aria-hidden="true" />
-                Directions
-              </a>
-            )}
+            <CallAndDirections resource={resource} />
             {resource.website && (
               <a href={resource.website} target="_blank" rel="noreferrer" aria-label="Website" title="Website" className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'min-w-11 md:min-w-8' })}>
                 <ExternalLink className="size-3.5" aria-hidden="true" />
@@ -231,6 +253,11 @@ function ResultRow({ group, need, needs, isNew }: { group: ServiceGroup; need: P
           </div>
         </div>
       )}
+      <ResourceDetailsSheet resource={resource} open={details} onOpenChange={setDetails}>
+        {/* Adding closes the sheet: the first add opens the plan, which shows it. */}
+        {addButton(() => setDetails(false))}
+        <CallAndDirections resource={resource} />
+      </ResourceDetailsSheet>
     </li>
   );
 }

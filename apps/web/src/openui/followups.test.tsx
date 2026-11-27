@@ -54,6 +54,18 @@ describe('follow-up questions, as the agent rewrites them', () => {
     expect(hold.take()?.taps).toEqual([{ kind: 'followup', question_id: 'fq-1', picked: ['food'] }]);
   });
 
+  it('a question with no choices is a box to type the answer in', () => {
+    const { wrapper } = withHold();
+    const typed = 'root = FollowUps([q1], w)\nq1 = Question("What worries you most about next month?", [], false)\nw = OwnWords()';
+    render(
+      <FollowUpResults callId="call-2" args={{ ui: typed, questions: [{ id: 'fq-2', stem: 'What worries you most about next month?', multi: false, choices: [] }] }} />,
+      { wrapper },
+    );
+    expect(screen.getByText('What worries you most about next month?')).toBeTruthy();
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(screen.getByTestId('followup-other').getAttribute('placeholder')).toBe('Type your answer…');
+  });
+
   it('own words become a held message', () => {
     const { hold, wrapper } = withHold();
     render(<FollowUpResults callId="call-1" args={{ ui: program, questions }} />, { wrapper });

@@ -83,7 +83,8 @@ async def test_a_turn_is_a_stream_of_agui_events():
     # The care plan and the V2 URLs travel as shared state.
     final = [e for e in events if e["type"] == "STATE_SNAPSHOT"][-1]["snapshot"]
     assert [n["code"] for n in final["care_plan"]["needs"]] == ["N-HOU-02", "N-WRK-01"]
-    assert [c["purpose"] for c in final["v2_calls"]] == ["emergency_check", "search"]
+    # The listed services' full records come in one more call, after the search.
+    assert [c["purpose"] for c in final["v2_calls"]] == ["emergency_check", "search", "resource_details"]
 
 
 async def test_state_snapshots_carry_the_shared_state_and_no_bookkeeping():
@@ -107,7 +108,8 @@ async def test_an_answer_is_a_held_tap_sent_as_the_next_runs_input():
 
     tapped = await wire.run(state={"taps": [{"kind": "emergency", "question_id": question["id"], "picked": ["U-0"]}]})
     names = [e["tool_call_name"] for e in tapped if e["type"] == "TOOL_CALL_START"]
-    assert names == ["show_emergency", "show_resources"]
+    # The hotlines, the refreshed list, then (in danger) the offer to look closer.
+    assert names == ["show_emergency", "show_resources", "ask_place"]
     assert wire.state["care_plan"]["danger"] is True and wire.state["taps"] == []
     assert wire.model.acks == 1  # a tap is not a message
 

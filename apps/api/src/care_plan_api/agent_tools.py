@@ -78,6 +78,14 @@ class PresentArgs(BaseModel):
         "the person on), none (none of them help with this need). With none, code widens the "
         "search once and you get new results to judge.",
     )
+    refine: str | None = Field(
+        default=None,
+        description="Refining questions for the active need, in OpenUI Lang (the same library "
+        "as ask_followups): 1 to 3. Narrowing first (who it is for, this week or ongoing, what "
+        "fits them), then broadening (a need that often comes with this one: a safe place to "
+        "sleep, rent, a job). Code shows them after the list, once per need, as \"We may be "
+        "able to find better help\". Send them whenever you list services.",
+    )
 
 
 def _tool(name: str, description: str, model: type[BaseModel]) -> dict[str, Any]:

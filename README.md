@@ -113,6 +113,15 @@ lines, rent and utility programs) needs no place.
   two could fit. A ZIP code on its own is set at once. "Search without a place"
   (`skip_place`) searches anyway, and code never asks again.
 - No wait in danger: once the person is in danger, safety help is searched with no place.
+  After the hotlines and that list, code offers the place ("Want places closest to you?"),
+  once; "Keep this list" declines it. Given, the agent searches again near them.
+- Many safety services keep their address private: no pin, but a service area. Once the area
+  is known, code checks each one's service-area outline (from the record) against it: those
+  that serve it read "Serves your area", and one known not to moves to the end of the list,
+  marked "Outside your area". The outlines stay on the server; only the answer is shared.
+- The lookup favours the tenant's states: `V2_HOME_STATES`, or else the states the tenant's own
+  services are in, learned with one search per server start (`tenant_states` in "V2 calls").
+  A favour, not a filter, since people cross state lines: "King County" means WA for a WA tenant.
 
 1. **Route.** Applies card actions and the taps held on the page, then picks a branch.
 2. **Fan out.** A new message starts three branches together:
@@ -131,7 +140,7 @@ lines, rent and utility programs) needs no place.
    | `set_place` | One id `find_place` returned. | Fetches the Region's GeoJSON outline for the map and keeps the id for `region=`. |
    | `search_v2` | The active need, a query. | Builds the URL (the need's own urgency, `region=`, `clarify=never`, `U-0` once the person is in danger, the case-note check), calls V2, files the hits, returns a short list. Waits for a place when the need is met near the person. |
    | `ask_followups` | 1 to 3 questions, as an OpenUI Lang program. | Parses it against the question library, drops it if anything is outside it or the rules, writes it again, and draws it without blocking. |
-   | `present_plan` | Service ids, best first, and one or two sentences. | Draws only the active need's services, only ones a V2 answer sent, and the sentences (never a phone number). Ends the turn. |
+   | `present_plan` | Service ids, best first, and one or two sentences. | Draws only the active need's services, only ones a V2 answer sent, and the sentences (never a phone number). Fetches the full records of just those services (see "Service details"). Ends the turn. |
 
    Limits per turn: 4 searches, 3 follow-up questions, 6 model steps. A limit reached
    means code presents what was found (`finish`).
@@ -147,9 +156,12 @@ lines, rent and utility programs) needs no place.
    `immediate_danger`.
 6. **Follow-ups are asked once.** Code drops a follow-up that asks where the person is (the
    place card does that) or repeats a question already asked.
-7. **Emergency answers are code.** "Yes, I am in danger" sets `danger`: every later search
-   sends `urgency=U-0`, and V2's hotline card closes the question (its `replaces` field).
-   "No, I am safe…" sets the urgency of needs that had none. A skip costs no model call.
+7. **Emergency answers are code.** "Yes, I am in danger" sets `danger`, and code searches at
+   once with `urgency=U-0`, not the model: the safety need (its list refreshed, its urgency set
+   to U-0, so it reads "Immediate danger"), or the person's own words when none is recorded.
+   V2's hotline card closes the question (its `replaces` field), drawn once. Every later search
+   sends `urgency=U-0` too. "No, I am safe…" sets the urgency of needs that had none. A skip
+   costs no model call.
 
 There are no interrupts: every question is a card that stays on the page, and its answer
 is the next run's input.
@@ -159,6 +171,69 @@ is the next run's input.
 There is one path: the model fills `needs` and `urgency` and sends `clarify=never`, so only
 V2's emergency question can come back. When the model is not confident about any need, it
 asks its own follow-up questions; it can also search by words only.
+
+### Refining questions
+
+A first request is often a service's short name ("food bank"), whoever is asking. Once a need
+has a list, the agent writes 1 to 3 refining questions in `present_plan` (`refine`), and the
+page offers them in a corner card: "We may be able to find better help."
+
+- **Narrowing** tightens the active need: who it is for, this week or ongoing, what fits. The
+  answer goes into the case, and the agent searches the need again.
+- **Broadening** follows SUNE's map, which the step notes give the agent for the active need:
+  the needs next door in its category, more general help, or a separate category. A choice's
+  value is a SUNE need code, so a tap adds that need in code. It waits its turn (one problem at
+  a time) unless it is for today.
+- Offered once per need, never while the person is in danger. Checked like every follow-up
+  (one `_followups` path): no safety, place or identity questions, nothing asked twice.
+- A narrowing answer can change the kind of help: "food bank" for a grandfather over 70 who
+  cannot get out, every week, becomes home-delivered meals (the need is corrected with
+  `replaces` and searched again).
+- A question with no choices (`Question("…", [], false)`) is answered in the person's own words.
+- **When the plan is done** (every need has a service in it, or the person moved past it), code
+  starts one more turn: the agent closes, the corner says "Your care plan is ready." with a
+  **Make my PDF** button, and asks 1 or 2 questions about longer-term help (`explore`): a yes adds
+  that need. Once a conversation; `care_plan.ready` records it.
+- The agent's clarifying questions (before or while it searches) are unchanged. V2's own
+  question is only the safety check (`ask_emergency`).
+
+### Service details
+
+A V2 hit holds enough for a list row. **Details** on a row (and a service's name in the plan)
+opens everything the 211 record says, laid out like Norse's resource page (`/search/:id`): a
+posted notice, the description, hours, how to apply, who can get help, what to bring, fees,
+every phone number and contact, the address, the area served, languages and the record's
+source and last check.
+
+- Code fetches those records once the agent lists the services: one
+  `POST /resource/batch` for the ids `present_plan` kept (and for a "Show more" page), never
+  for the rest of the pool. The call is in "V2 calls" as `resource_details`.
+- The resource routes are keyed by a hit's `_source.service_at_location_id`; its `_id` (the
+  service id) answers 404. They read the tenant and the language from `x-tenant-id` and
+  `accept-language`.
+- A failed fetch costs only the details: the card shows what the search sent, and says so.
+- Set `RESOURCE_PAGE_URL` (for example `https://wa211.org/en/search/{id}`) to link each
+  record to the 211's own page.
+- Offline, the records are built from the recorded hits (`offline.record_of`).
+
+The plan's **PDF** is drawn in the browser with [react-pdf](https://react-pdf.org) and saved
+as `care-plan-YYYY-MM-DD.pdf`: the services under each need with their full details, the
+session id to give 211, and the needs still open. The renderer loads on the first tap.
+
+### Tracing (optional)
+
+Agent runs can be traced to [LangSmith](https://smith.langchain.com): set
+`LANGSMITH_TRACING=true` and `LANGSMITH_API_KEY` in `.env` (see `.env.example`). Each turn is
+one `care_plan` run, with every node, model call and tool inside it, grouped by conversation
+(LangGraph's `thread_id`). Runs go to `LANGSMITH_AGENT_ID` / `LANGSMITH_AGENT_ENVIRONMENT` when
+both are set, else to `LANGSMITH_PROJECT`. Without the keys nothing is traced and nothing
+changes. `/health` says which tracer is on.
+
+Tracing sits behind a small adapter (`apps/api/src/care_plan_api/tracing.py`): a tracer is
+`callbacks()`, `metadata()` and `flush()`, bound to the compiled graph. For another framework,
+write that class (most ship a LangChain callback handler), add it to `TRACERS`, and set
+`TRACING=<name>`. A trace holds what the person said about their situation, so send it only to
+an account allowed to keep that.
 
 ## Planned: the next flow
 

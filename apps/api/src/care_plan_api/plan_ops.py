@@ -7,7 +7,6 @@ from typing import Any
 from urllib.parse import parse_qsl, quote_plus, urlsplit
 
 from sune import (
-    SearchSignal,
     SENSITIVE_CODES,
     UNKNOWN_NEED,
     CarePlan,
@@ -15,15 +14,20 @@ from sune import (
     CaseNote,
     CodeDetail,
     CodeNote,
+    ContactLine,
     IntentEcho,
+    PhoneLine,
     Place,
     PlanNeed,
     Resource,
+    ResourceDetails,
+    SearchSignal,
     label_of,
     need_label,
+    needs,
     needs_place,
 )
-from v2_client import Answer, Hit, SearchParams, SearchResponse
+from v2_client import Answer, Hit, ResourceRecord, SearchParams, SearchResponse
 
 from .contract import Action
 
@@ -64,6 +68,22 @@ def broader_need(code: str) -> str | None:
     return parent if parent != code else None
 
 
+def plan_settled(plan: CarePlan) -> bool:
+    """Every need the person told us about has a service in their plan, or they moved past it,
+    and the plan holds at least one: the moment to close, offer the PDF and look further."""
+    own = [n for n in plan.needs if n.origin in SENDABLE and n.code != UNKNOWN_NEED]
+    return bool(own) and any(n.resources for n in own) and all(n.resources or n.status == "done" for n in own)
+
+
+def sune_map(code: str) -> dict[str, list[str]]:
+    """Where a need sits in SUNE, for broadening: the other needs of its tier-1 category (next
+    door), and more general help (the category, then the general help a widened search uses).
+    SUNE does not say which categories go together; the model picks a separate one itself."""
+    parent = broader_need(code) or code
+    next_door = [c for c, n in needs().items() if n.get("tier1") == parent and c != code]
+    return {"next_door": next_door, "general": [g for g in (parent, *GENERAL_NEEDS) if g != code]}
+
+
 def record_signal(plan: CarePlan, signal: SearchSignal) -> None:
     """Keep a widened search or a service gap, once per need, area and kind, with a case note
     a person can read. A gap later filled by a widened search is replaced, not kept twice."""
@@ -89,7 +109,7 @@ def params_from_url(url: str, next_page: bool = False) -> SearchParams:
     """The parameters of a search, read back from its URL: the same search again, or its
     next page. Tenant and locale are the client's own and are left out."""
     q = dict(parse_qsl(urlsplit(url).query))
-    split = lambda key: tuple(v for v in q.get(key, "").split(",") if v)  # noqa: E731
+    split = lambda key: tuple(v for v in q.get(key, "").split(",") if v)
     lng_lat = tuple(float(v) for v in q["coords"].split(",")) if q.get("coords") else None
     page = int(q.get("page") or 1)
     return SearchParams(
@@ -239,7 +259,7 @@ def switch_focus(plan: CarePlan, code: str) -> CarePlan:
 
 def advance(plan: CarePlan) -> CarePlan:
     """The person is done with the active need: mark it done and pick the next one."""
-    need = plan.need(plan.focus) if plan.focus else None
+    need = plan.active_need
     if need is not None:
         need.status = "done"
     plan.focus = None
@@ -255,7 +275,7 @@ def advance(plan: CarePlan) -> CarePlan:
 
 def place_gate(plan: CarePlan) -> bool:
     """True when the active need is met near the person and code does not know where yet."""
-    need = plan.need(plan.focus) if plan.focus else None
+    need = plan.active_need
     return bool(
         need is not None
         and need.needs_place
@@ -309,6 +329,7 @@ def resource_from_hit(hit: Hit, origin: tuple[float, float] | None = None) -> Re
     key_parts = [" ".join(str(p or "").lower().split()) for p in (service.get("name"), organization)]
     return Resource(
         id=hit.id,
+        service_at_location_id=src.get("service_at_location_id"),
         name=src.get("name") or service.get("name") or "Service",
         organization=organization,
         description=src.get("summary") or src.get("description") or service.get("description"),
@@ -333,6 +354,181 @@ def resource_from_hit(hit: Hit, origin: tuple[float, float] | None = None) -> Re
             else None
         ),
     )
+
+
+def _text(value: Any) -> str | None:
+    """A record's text, trimmed; blank, "n/a" and non-text values are None."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    return text if text and text.lower() not in ("n/a", "na", "none listed") else None
+
+
+def _texts(values: Any) -> list[str]:
+    out: list[str] = []
+    for value in values if isinstance(values, list) else []:
+        if isinstance(value, dict):
+            value = value.get("name") or value.get("document") or value.get("value")
+        text = _text(value)
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def _phones(values: Any) -> list[PhoneLine]:
+    lines: list[PhoneLine] = []
+    rows = [v for v in values if isinstance(v, dict)] if isinstance(values, list) else []
+    for row in sorted(rows, key=lambda r: r.get("rank") if isinstance(r.get("rank"), (int, float)) else 99):
+        number = _text(row.get("number"))
+        if number and all(p.number != number or p.type != row.get("type") for p in lines):
+            lines.append(PhoneLine(number=number, type=_text(row.get("type")), description=_text(row.get("description"))))
+    return lines
+
+
+def _record_address(addresses: Any) -> str | None:
+    rows = [a for a in addresses if isinstance(a, dict)] if isinstance(addresses, list) else []
+    physical = [a for a in rows if str(a.get("type") or "physical").lower() == "physical"] or rows
+    if not physical:
+        return None
+    first = min(physical, key=lambda a: a.get("rank") if isinstance(a.get("rank"), (int, float)) else 99)
+    return _address({
+        "address_1": first.get("address_1"), "address_2": first.get("address_2"), "city": first.get("city"),
+        "state": first.get("stateProvince"), "postal_code": first.get("postalCode"),
+    })
+
+
+def details_from_record(record: ResourceRecord, page_url: str | None = None) -> ResourceDetails:
+    """The details view's data from a resource record, the way Norse's resource page reads it
+    (Norse `resource-service.ts`): the translation first, then the record's own fields."""
+    raw = record.model_dump(by_alias=True)
+    t = record.translation or {}
+    area = t.get("serviceAreaDescription") or raw.get("serviceAreaName")
+    if not area and isinstance(raw.get("serviceArea"), dict):
+        area = ", ".join(_texts(raw["serviceArea"].get("description"))) or None
+    contacts = []
+    for c in (t.get("contacts") or raw.get("contacts") or []):
+        if not isinstance(c, dict):
+            continue
+        line = ContactLine(name=_text(c.get("name")), title=_text(c.get("title")),
+                           email=_text(c.get("email")), phones=_phones(c.get("phones")))
+        if line.name or line.email or line.phones:
+            contacts.append(line)
+    return ResourceDetails(
+        service_name=_text(t.get("serviceName")),
+        alert=_text(t.get("alert")),
+        description=_text(t.get("serviceDescription")) or _text(t.get("serviceSummary")),
+        eligibility=_text(t.get("eligibilities")),
+        application_process=_text(t.get("applicationProcess")),
+        required_documents=_texts(t.get("requiredDocuments")),
+        fees=_text(t.get("fees")),
+        hours=_text(t.get("hours")) or _text(t.get("hoursDescription")),
+        languages=_texts(t.get("languages")) or _texts(raw.get("languages")),
+        interpretation_services=_text(t.get("interpretationServices")),
+        accessibility=_text(t.get("accessibility")),
+        transportation=_text(t.get("transportation")),
+        service_area=_text(area),
+        phones=_phones(t.get("phoneNumbers") or raw.get("phoneNumbers")),
+        contacts=contacts,
+        email=_text(raw.get("email")),
+        website=_text(raw.get("website")),
+        address=_record_address(raw.get("addresses")),
+        location_name=_text(raw.get("locationName")),
+        organization_name=_text(raw.get("organizationName")),
+        organization_description=_text(t.get("organizationDescription")),
+        organization_url=_text(raw.get("organizationUrl")),
+        categories=_texts(t.get("taxonomies")),
+        last_assured=_text(raw.get("lastAssuredDate")),
+        attribution=_text(raw.get("attribution")),
+        page_url=page_url,
+    )
+
+
+def states_of_hits(hits: list[Hit], share: float = 0.2, minimum: int = 5) -> tuple[str, ...]:
+    """The states a tenant serves, from where its services are: each state holding at least
+    `share` of the hits that have an address, most first. Fewer than `minimum` addressed hits
+    tell nothing. A bias for the place lookup, never a filter: people cross state lines."""
+    counts: dict[str, int] = {}
+    for hit in hits:
+        physical = ((hit.source.get("location") or {}).get("physical_address") or {})
+        state = str(physical.get("state") or "").strip().upper()
+        if len(state) == 2:
+            counts[state] = counts.get(state, 0) + 1
+    total = sum(counts.values())
+    if total < minimum:
+        return ()
+    return tuple(s for s, n in sorted(counts.items(), key=lambda kv: -kv[1]) if n / total >= share)
+
+
+def _in_ring(ring: list[Any], x: float, y: float) -> bool:
+    """Ray casting: is (x, y) inside the closed ring of [lng, lat] points?"""
+    inside = False
+    pts = [p for p in ring if isinstance(p, (list, tuple)) and len(p) >= 2]
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]):
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / ((y2 - y1) or 1e-12) + x1:
+            inside = not inside
+    return inside
+
+
+def area_contains(geometry: dict[str, Any] | None, point: tuple[float, float] | None) -> bool | None:
+    """Whether a service area (GeoJSON Polygon or MultiPolygon) holds the point (lng, lat).
+    None when either is missing, or the shape is not one of those."""
+    if not geometry or point is None:
+        return None
+    coords = geometry.get("coordinates") or []
+    kind = geometry.get("type")
+    polygons = [coords] if kind == "Polygon" else coords if kind == "MultiPolygon" else None
+    if polygons is None:
+        return None
+    x, y = point
+    return any(
+        poly and _in_ring(poly[0], x, y) and not any(_in_ring(hole, x, y) for hole in poly[1:])
+        for poly in polygons
+    )
+
+
+def rank_by_area(order: list[str], pool: dict[str, Resource], areas: dict[str, Any],
+                 centre: tuple[float, float] | None) -> list[str]:
+    """A list in the agent's order, except that a service with no pin whose service area is
+    known not to cover the person's area moves to the end. Marks each with `serves_area` (True,
+    False, or None when not known). A pinned service has a distance instead. No place: as is."""
+    if centre is None:
+        return list(order)
+    keep: list[str] = []
+    last: list[str] = []
+    for rid in order:
+        resource = pool.get(rid)
+        if resource is not None:
+            resource.serves_area = None if resource.coords else area_contains(areas.get(detail_key(resource)), centre)
+        (last if resource is not None and resource.serves_area is False else keep).append(rid)
+    return keep + last
+
+
+def detail_key(resource: Resource) -> str:
+    """The id the resource endpoints know a service by."""
+    return resource.service_at_location_id or resource.id
+
+
+def missing_details(plan: CarePlan, ids: list[str]) -> list[str]:
+    """The record ids still to fetch for these listed services, in order."""
+    wanted = set(ids)
+    keys: list[str] = []
+    for need in plan.needs:
+        for c in need.candidates:
+            if c.id in wanted and c.details is None and detail_key(c) not in keys:
+                keys.append(detail_key(c))
+    return keys
+
+
+def attach_details(plan: CarePlan, details: dict[str, ResourceDetails]) -> int:
+    """Put fetched records on every copy of their service: candidates and added ones."""
+    count = 0
+    for need in plan.needs:
+        for r in [*need.candidates, *need.resources]:
+            found = details.get(detail_key(r))
+            if found is not None and r.details is None:
+                r.details = found
+                count += 1
+    return count
 
 
 def file_results(
@@ -360,6 +556,10 @@ def file_results(
         covering = [h for h in hits if h.matched_needs and code in h.matched_needs]
         chosen = covering or hits
         candidates = [resource_from_hit(h, origin) for h in chosen[:MAX_CANDIDATES]]
+        # A record already fetched stays with its service when a new search finds it again.
+        fetched = {c.id: c.details for c in need.candidates if c.details is not None}
+        for c in candidates:
+            c.details = fetched.get(c.id)
         if [c.id for c in candidates] != [c.id for c in need.candidates[: len(candidates)]] or need.v2_url != url:
             changed.append(code)
         # A new search adds to the pool, newest first; it does not wipe what was found.

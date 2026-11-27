@@ -11,6 +11,7 @@ from .graph import build_graph
 from .models import build_model
 from .offline import offline_http
 from .settings import Settings, get_settings
+from .tracing import Tracer, build_tracer, traced
 
 OFFLINE_TENANT = "00000000-0000-4000-8000-000000000000"
 
@@ -33,7 +34,9 @@ def build_v2_client(settings: Settings) -> V2Client:
     )
 
 
-def build_agent(settings: Settings | None = None, checkpointer: Any = None):
+def build_agent(settings: Settings | None = None, checkpointer: Any = None, tracer: Tracer | None = None):
+    """The graph, traced when a tracer is configured (see tracing.py)."""
     settings = settings or get_settings()
     geocoder = mapbox_geocoder(settings.mapbox_api_key) if settings.mapbox_api_key and not settings.demo_offline else None
-    return build_graph(build_model(settings), build_v2_client(settings), settings, checkpointer, geocoder)
+    graph = build_graph(build_model(settings), build_v2_client(settings), settings, checkpointer, geocoder)
+    return traced(graph, tracer or build_tracer(settings))

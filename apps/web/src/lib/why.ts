@@ -4,7 +4,7 @@ import { URGENCY_LABELS } from '@/lib/plan';
 
 /** One reason a service is on a need's list. Only facts V2 sent: nothing is guessed. */
 export type Reason = {
-  kind: 'need' | 'also' | 'distance' | 'virtual' | 'ages';
+  kind: 'need' | 'also' | 'distance' | 'virtual' | 'area' | 'ages';
   label: string;
   /** The longer form, for a tooltip and screen readers. */
   detail: string;
@@ -36,6 +36,12 @@ export function reasonsOf(resource: Resource, need: PlanNeed, needs: PlanNeed[])
     out.push({ kind: 'virtual', label: 'Virtual', detail: resource.location_note || 'No location to visit' });
   } else if (resource.distance_miles != null) {
     out.push({ kind: 'distance', label: `${resource.distance_miles} mi`, detail: `${resource.distance_miles} miles from your area` });
+  }
+  // No pin, but a service area: whether it covers the person's area (code checked the outline).
+  if (resource.serves_area === true) {
+    out.push({ kind: 'area', label: 'Serves your area', detail: 'Its service area covers your area' });
+  } else if (resource.serves_area === false) {
+    out.push({ kind: 'area', label: 'Outside your area', detail: 'Its service area does not cover your area. It may still help, or refer you on.' });
   }
   const ages = agesOf(resource);
   if (ages) out.push({ kind: 'ages', label: ages, detail: `Serves ${ages.toLowerCase()}` });

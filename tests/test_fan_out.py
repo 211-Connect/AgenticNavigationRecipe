@@ -113,7 +113,7 @@ async def test_the_emergency_question_reaches_the_page_before_the_model_and_befo
         e["delta"] for e in events
         if e["type"] == "TOOL_CALL_ARGS" and e["tool_call_id"] == starts[0]["tool_call_id"]
     ))
-    assert (args["kind"], args["placement"]) == ("emergency", "popup")
+    assert args["placement"] == "popup"
     assert [h["number"] for h in args["hotlines"]] == ["988", "911"]
 
 

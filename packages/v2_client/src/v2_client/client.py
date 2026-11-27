@@ -14,6 +14,14 @@ import httpx
 from .contract import PinsResponse, SearchResponse, is_v2_body
 from .regions import RegionDetail, RegionSearch, region_url, regions_url
 from .request import DEFAULT_LOCALE, SearchParams, build_headers, build_search_url
+from .resources import (
+    BATCH_LIMIT,
+    ResourceBatch,
+    ResourceRecord,
+    batch_url,
+    resource_headers,
+    resource_url,
+)
 
 
 class V2Error(Exception):
@@ -53,8 +61,15 @@ class V2Client:
         return build_search_url(self.base_url, self.tenant_id, params, self.locale, path)
 
     async def _get(self, url: str, headers: dict[str, str] | None = None) -> Any:
+        return await self._send("GET", url, headers)
+
+    async def _send(
+        self, method: str, url: str, headers: dict[str, str] | None = None, json: Any = None
+    ) -> Any:
         try:
-            reply = await self._http.get(url, headers={**self._headers, **(headers or {})})
+            reply = await self._http.request(
+                method, url, headers={**self._headers, **(headers or {})}, json=json
+            )
         except httpx.HTTPError as error:
             raise V2Error(502, {"error": "v2 search failed", "detail": type(error).__name__}, url)
         if reply.is_success:
@@ -89,6 +104,25 @@ class V2Client:
         """One Region with its GeoJSON outline."""
         url = region_url(self.base_url, region_id)
         return RegionDetail.model_validate(await self._get(url, {"x-api-version": "1"}))
+
+    def resources_url(self) -> str:
+        return batch_url(self.base_url, self.tenant_id, self.locale)
+
+    async def resource(self, resource_id: str) -> ResourceRecord:
+        """One full record, by a hit's `service_at_location_id`."""
+        url = resource_url(self.base_url, resource_id, self.tenant_id, self.locale)
+        body = await self._get(url, resource_headers(self.tenant_id, self.locale))
+        return ResourceRecord.model_validate(body)
+
+    async def resources(self, ids: list[str]) -> ResourceBatch:
+        """Many full records in one call (at most 100). An id it cannot find is in `errors`."""
+        wanted = list(dict.fromkeys(i for i in ids if i))[:BATCH_LIMIT]
+        if not wanted:
+            return ResourceBatch()
+        body = await self._send(
+            "POST", self.resources_url(), resource_headers(self.tenant_id, self.locale), {"ids": wanted}
+        )
+        return ResourceBatch.model_validate(body)
 
     async def aclose(self) -> None:
         await self._http.aclose()

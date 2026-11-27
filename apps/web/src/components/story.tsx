@@ -2,13 +2,13 @@
 
 import { useSyncExternalStore } from 'react';
 
-import type { AskPlaceArgs, QuestionPayload, ShowEmergencyArgs, ShowFollowupsArgs } from '@care-plan/ui-types';
+import type { AskPlaceArgs, SafetyCheckArgs, ShowEmergencyArgs, ShowFollowupsArgs } from '@care-plan/ui-types';
 
 import { AskPlaceCard } from '@/components/ask-place-card';
 import { EmergencyBox, EmergencyCard } from '@/components/emergency-box';
 import { QuestionCard } from '@/components/question-card';
 import { useCarePlan } from '@/lib/care-plan-context';
-import { cardsOf, lastUserIndex, latestCard } from '@/lib/story';
+import { cardsOf, lastUserIndex, latestCard, type DrawnCard } from '@/lib/story';
 import { FollowUpResults } from '@/openui/followups';
 
 /**
@@ -16,7 +16,7 @@ import { FollowUpResults } from '@/openui/followups';
  * tap is held while the agent works and sent when it is free. "Yes, I am in danger" keeps
  * the numbers on screen until V2's hotline card replaces them.
  */
-function EmergencyQuestion({ question: asked, callId }: { question: Partial<QuestionPayload>; callId: string }) {
+function EmergencyQuestion({ question: asked, callId }: { question: Partial<SafetyCheckArgs>; callId: string }) {
   const { hold, plan } = useCarePlan();
   // V2's classifier is quick and can be noisy: its popup blocks the page only when the agent
   // agrees there is a risk now. Until then, or if it does not, it is a card that blocks
@@ -37,7 +37,7 @@ function EmergencyQuestion({ question: asked, callId }: { question: Partial<Ques
   const id = question.id;
   return (
     <QuestionCard
-      question={question as QuestionPayload}
+      question={question as SafetyCheckArgs}
       onAnswer={(answer) =>
         hold.tap(callId, { kind: 'emergency', question_id: id, picked: answer.picked ?? [], skipped: Boolean(answer.skipped) })
       }
@@ -56,7 +56,7 @@ export function EmergencySlot() {
     <div className="flex flex-col gap-3 pt-5">
       {/* V2's hotline card answers the question before it: the two are never both shown. */}
       {ask && !(shown && shown.index > ask.index) && (
-        <EmergencyQuestion key={ask.id} callId={ask.id} question={ask.args as Partial<QuestionPayload>} />
+        <EmergencyQuestion key={ask.id} callId={ask.id} question={ask.args as Partial<SafetyCheckArgs>} />
       )}
       {shown && <EmergencyCard key={shown.id} args={shown.args as Partial<ShowEmergencyArgs>} />}
     </div>
@@ -93,13 +93,21 @@ export function useQuestions() {
   const last = lastUserIndex(messages);
   const ask = latestCard(cards, 'ask_place');
   const place = ask && ask.args.need_code === plan?.focus && !plan?.place && !plan?.place_declined ? ask : undefined;
-  let followups = latestCard(cards, 'show_followups');
-  if (followups && skipped.has(followups.id)) followups = undefined;
-  if (followups && followups.index < last) {
-    const ids = ((followups.args.questions as { id: string }[] | undefined) ?? []).map((q) => q.id);
-    if (!ids.some((id) => hold.status(id) !== 'sent')) followups = undefined;
-  }
-  return { place, followups: place ? undefined : followups };
+  // Still open: not skipped, and not every question answered and sent after newer words.
+  const open = (card: DrawnCard | undefined) => {
+    if (!card || skipped.has(card.id)) return undefined;
+    const ids = ((card.args.questions as { id: string }[] | undefined) ?? []).map((q) => q.id);
+    return card.index < last && !ids.some((id) => hold.status(id) !== 'sent') ? undefined : card;
+  };
+  const followups = open(latestCard(cards, 'show_followups', (c) => (c.args.purpose ?? 'clarify') === 'clarify'));
+  // A corner card's questions wait until each one is answered and sent (or the card is closed).
+  const unanswered = (card: DrawnCard | undefined) =>
+    ((card?.args.questions as { id: string }[] | undefined) ?? []).some((q) => hold.status(q.id) !== 'sent') ? card : undefined;
+  // Refining questions, for the need on screen; then, once the plan covers every need, what to
+  // look at next.
+  const refine = unanswered(open(latestCard(cards, 'show_followups', (c) => c.args.purpose === 'refine' && c.args.need_code === plan?.focus)));
+  const explore = unanswered(open(latestCard(cards, 'show_followups', (c) => c.args.purpose === 'explore')));
+  return { place, followups: place ? undefined : followups, refine, explore, dismiss: skip };
 }
 
 export function Questions() {

@@ -7,7 +7,7 @@
  */
 export interface UiContract {
   action: Action;
-  ask_emergency: QuestionPayload;
+  ask_emergency: SafetyCheckArgs;
   ask_place: AskPlaceArgs;
   show_emergency: ShowEmergencyArgs;
   show_followups: ShowFollowupsArgs;
@@ -35,22 +35,20 @@ export interface Action {
   type: 'add' | 'dismiss' | 'remove' | 'next_need' | 'skip_place' | 'pick_location' | 'focus_need' | 'show_more';
 }
 /**
- * V2's emergency question (the `ask_emergency` card). Stem, options and hotlines are V2's own.
+ * V2's safety check, the `ask_emergency` card: a safety valve, not how the agent asks.
+ *
+ * The agent's own questions are follow-ups (`show_followups`). This one comes from V2's
+ * emergency detection on the person's words (triage). Stem, options and hotlines are V2's own.
  *
  * This interface was referenced by `UiContract`'s JSON-Schema
- * via the `definition` "QuestionPayload".
+ * via the `definition` "SafetyCheckArgs".
  */
-export interface QuestionPayload {
-  allow_other?: boolean;
+export interface SafetyCheckArgs {
   hotlines?: Hotline[];
   id: string;
-  kind: 'emergency' | 'question';
-  multi_select?: boolean;
-  none_of_these?: boolean;
-  options?: QuestionOption[];
+  options?: SafetyOption[];
   placement: 'popup' | 'before_results' | 'with_results';
   stem: string;
-  type: 'emergency' | 'urgency' | 'need';
   v2_url?: string | null;
 }
 /**
@@ -63,13 +61,11 @@ export interface Hotline {
 }
 /**
  * This interface was referenced by `UiContract`'s JSON-Schema
- * via the `definition` "QuestionOption".
+ * via the `definition` "SafetyOption".
  */
-export interface QuestionOption {
+export interface SafetyOption {
   description?: string | null;
   label: string;
-  parameter: 'needs' | 'passed_needs' | 'urgency';
-  results_count?: number | null;
   value: string;
 }
 /**
@@ -83,6 +79,7 @@ export interface AskPlaceArgs {
   need_code: string;
   need_label: string;
   note: string;
+  optional?: boolean;
   stem: string;
 }
 /**
@@ -105,6 +102,8 @@ export interface ShowEmergencyArgs {
  * via the `definition` "ShowFollowupsArgs".
  */
 export interface ShowFollowupsArgs {
+  need_code?: string | null;
+  purpose?: 'clarify' | 'refine' | 'explore';
   questions?: FollowUpQuestion[];
   ui?: string;
 }
@@ -116,6 +115,7 @@ export interface FollowUpQuestion {
   choices?: FollowUpChoice[];
   id: string;
   multi?: boolean;
+  purpose?: 'clarify' | 'refine' | 'explore';
   stem: string;
 }
 /**
@@ -155,6 +155,7 @@ export interface Resource {
   attribution?: string | null;
   coords?: [number, number] | null;
   description?: string | null;
+  details?: ResourceDetails | null;
   directions_url?: string | null;
   distance_miles?: number | null;
   email?: string | null;
@@ -169,9 +170,68 @@ export interface Resource {
   organization?: string | null;
   phone?: string | null;
   schedule?: string | null;
+  serves_area?: boolean | null;
+  service_at_location_id?: string | null;
   service_key?: string | null;
   virtual?: boolean;
   website?: string | null;
+}
+/**
+ * The full record behind a hit, as Norse's resource page shows it.
+ *
+ * Fetched from `POST /resource/batch` (Norse-API), only for the services the agent put
+ * on the person's list, so the search itself stays one call. Every value is the record's
+ * own text; nothing here is written by the model.
+ *
+ * This interface was referenced by `UiContract`'s JSON-Schema
+ * via the `definition` "ResourceDetails".
+ */
+export interface ResourceDetails {
+  accessibility?: string | null;
+  address?: string | null;
+  alert?: string | null;
+  application_process?: string | null;
+  attribution?: string | null;
+  categories?: string[];
+  contacts?: ContactLine[];
+  description?: string | null;
+  eligibility?: string | null;
+  email?: string | null;
+  fees?: string | null;
+  hours?: string | null;
+  interpretation_services?: string | null;
+  languages?: string[];
+  last_assured?: string | null;
+  location_name?: string | null;
+  organization_description?: string | null;
+  organization_name?: string | null;
+  organization_url?: string | null;
+  page_url?: string | null;
+  phones?: PhoneLine[];
+  required_documents?: string[];
+  service_area?: string | null;
+  service_name?: string | null;
+  transportation?: string | null;
+  website?: string | null;
+}
+/**
+ * This interface was referenced by `UiContract`'s JSON-Schema
+ * via the `definition` "ContactLine".
+ */
+export interface ContactLine {
+  email?: string | null;
+  name?: string | null;
+  phones?: PhoneLine[];
+  title?: string | null;
+}
+/**
+ * This interface was referenced by `UiContract`'s JSON-Schema
+ * via the `definition` "PhoneLine".
+ */
+export interface PhoneLine {
+  description?: string | null;
+  number: string;
+  type?: string | null;
 }
 /**
  * The agent state the page shares. The page writes only `actions` and `taps`.
@@ -202,6 +262,7 @@ export interface CarePlan {
   passed_needs?: string[];
   place?: Place | null;
   place_declined?: boolean;
+  ready?: boolean;
   retired?: string[];
   signals?: SearchSignal[];
   stance_direction?: CodeNote | null;
@@ -329,7 +390,7 @@ export interface Tap {
  */
 export interface V2Call {
   needs?: string[];
-  purpose: 'search' | 'emergency_check' | 'place_lookup' | 'place_outline';
+  purpose: 'search' | 'emergency_check' | 'place_lookup' | 'place_outline' | 'resource_details' | 'tenant_states';
   query?: string | null;
   status?: number;
   total?: number | null;

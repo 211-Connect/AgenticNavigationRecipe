@@ -7,6 +7,9 @@ The model sends an OpenUI Lang program against a small library:
     c1 = Choice("Money for food", "food")
     w = OwnWords()
 
+A Question with no choices, `Question("What worries you most?", [], false)`, is answered in the
+person's own words.
+
 Code parses it, checks it against the library and the rules below, and drops it when
 anything is outside them. What reaches the page is not the model's text: code writes the
 program again from what it parsed, so a quote or a newline can never become a statement of
@@ -213,8 +216,9 @@ def _question(node: Any) -> Question:
         raise FollowUpError("questions must be Question(stem, options, multi)")
     stem = _text(node.args[0], "a question", MAX_STEM)
     options = node.args[1]
-    if not isinstance(options, list) or not MIN_CHOICES <= len(options) <= MAX_CHOICES:
-        raise FollowUpError(f"a question has {MIN_CHOICES} to {MAX_CHOICES} choices")
+    # No choices: the person answers in their own words.
+    if not isinstance(options, list) or not (len(options) == 0 or MIN_CHOICES <= len(options) <= MAX_CHOICES):
+        raise FollowUpError(f"a question has no choices, or {MIN_CHOICES} to {MAX_CHOICES}")
     choices = [_choice(o) for o in options]
     if len({c.value for c in choices}) != len(choices):
         raise FollowUpError("choice values must differ")
