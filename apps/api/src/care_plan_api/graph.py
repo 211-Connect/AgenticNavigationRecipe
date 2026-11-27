@@ -59,6 +59,7 @@ from sune import (
     IntentEcho,
     Place,
     PlanNeed,
+    SearchSignal,
     V2Call,
     build_query,
     is_need,
@@ -125,10 +126,14 @@ from .plan_ops import (
     advance,
     apply_action,
     apply_update,
+    GENERAL_NEEDS,
     SHOW_MORE,
+    broader_need,
+    covers,
     file_results,
     params_from_url,
     place_gate,
+    record_signal,
     refocus,
     switch_focus,
 )
@@ -181,8 +186,10 @@ def keep_known(old: dict[str, Any] | None, new: dict[str, Any] | None) -> dict[s
             if (item if ident is None else item.get(ident)) not in seen:
                 have.append(item)
         merged[key] = have
-    needs = list(merged.get("needs") or [])
-    codes = {n.get("code") for n in needs}
+    retired = set(merged.get("retired") or []) | set(old.get("retired") or [])
+    merged["retired"] = sorted(retired)
+    needs = [n for n in merged.get("needs") or [] if n.get("code") not in retired]
+    codes = {n.get("code") for n in needs} | retired
     # N-X (the search service's own group) is the one need code drops on purpose.
     merged["needs"] = needs + [n for n in old.get("needs") or [] if n.get("code") not in codes and n.get("code") != "N-X"]
     return merged
@@ -224,6 +231,10 @@ class AgentState(TypedDict, total=False):
     place_options: dict[str, dict[str, Any]]
     #: Needs code already asked "Where should I look?" for.
     place_asked: list[str]
+    #: Needs whose search was widened this turn because the model found nothing that helps,
+    #: with the steps taken.
+    widened_codes: list[str]
+    widened_steps: dict[str, list[str]]
     #: The person answered (or skipped) V2's safety question. It is not asked again.
     safety_answered: bool
 
@@ -341,6 +352,14 @@ def build_graph(
             ToolMessage(content="shown", tool_call_id=call_id, id=f"{call_id}-result"),
         ]
 
+    async def _activity(config: RunnableConfig, kind: str, text: str, **detail: Any) -> None:
+        """What the agent is doing now, for the page: a CUSTOM event, sent the moment a step
+        starts. Not chat and not state: nothing is kept, nothing reaches the model."""
+        try:
+            await adispatch_custom_event("agent_activity", {"kind": kind, "text": text, **detail}, config=config)
+        except Exception:  # noqa: BLE001 - a status line must never cost the turn
+            pass
+
     async def _say(text: str, config: RunnableConfig) -> AIMessage:
         message_id = f"message-{uuid.uuid4()}"
         await adispatch_custom_event(
@@ -371,8 +390,9 @@ def build_graph(
             plan.place = Place(label=option.get("name"), region=[place_id])
             return option.get("name")
         calls.append(V2Call(url=region_url_of(place_id), purpose="place_outline", turn=turn).model_dump())
+        label = option.get("name") if option.get("type") == "place" and option.get("name") else region.name
         plan.place = Place(
-            label=region.name,
+            label=label,
             region=[region.id],
             # A Region keeps no point: its centroid is not where the person is (a county's
             # is often in its empty half, and dev's ZIP centroids all share one point), so a
@@ -380,7 +400,7 @@ def build_graph(
             geometry=region.geometry,
             attribution=region.attribution.text if region.attribution else None,
         )
-        return region.name
+        return label
 
     def region_url_of(place_id: str) -> str:
         return region_url(v2.base_url, place_id)
@@ -394,15 +414,28 @@ def build_graph(
         if not looks_like_address(words):
             name, state = split_state(words)
             states = (state,) if state else home_states
-            try:
-                result = await v2.regions(name, states=states, limit=PLACE_OPTIONS)
-                calls.append(V2Call(url=regions_url(v2.base_url, name, (), states, PLACE_OPTIONS),
+
+            async def lookup(types: tuple[str, ...]) -> list[dict[str, Any]]:
+                try:
+                    result = await v2.regions(name, types=types, states=states, limit=PLACE_OPTIONS)
+                except V2Error as error:
+                    calls.append(V2Call(url=error.url, purpose="place_lookup", status=error.status,
+                                        query=name, turn=turn).model_dump())
+                    return []
+                calls.append(V2Call(url=regions_url(v2.base_url, name, types, states, PLACE_OPTIONS),
                                     purpose="place_lookup", query=name, total=len(result.items),
                                     turn=turn).model_dump())
-                found = [_option(r) for r in result.items]
-            except V2Error as error:
-                calls.append(V2Call(url=error.url, purpose="place_lookup", status=error.status,
-                                    query=name, turn=turn).model_dump())
+                return [_option(r) for r in result.items]
+
+            # The typeahead ranks ZIP codes first: "seattle" gives five Seattle ZIP codes and
+            # not the city. Cities and counties are asked for too, side by side, and lead.
+            towns, any_kind = await asyncio.gather(lookup(PLACE_KINDS), lookup(()))
+            seen: set[str] = set()
+            for option in [*towns, *any_kind]:
+                if option["id"] not in seen:
+                    seen.add(option["id"])
+                    found.append(option)
+            found = found[:PLACE_OPTIONS]
             if state:
                 # A state the person named is a bias for ranking; their place is in it.
                 found.sort(key=lambda o: 0 if (o.get("state") or "") == state else 1)
@@ -411,9 +444,26 @@ def build_graph(
                      for p in await geocoder(words)]
         return found
 
+    #: The Region kinds a person names a town by: a city (a Census place) or a county.
+    PLACE_KINDS = ("place", "county")
+
     def _option(region: RegionSummary) -> dict[str, Any]:
-        return {"id": region.id, "name": region.name, "type": region.type, "state": region.state,
+        # A city's name comes without its state ("Seattle"): say it the way people do.
+        name = region.name
+        if region.type == "place" and region.state and "," not in name:
+            name = f"{name}, {region.state}"
+        return {"id": region.id, "name": name, "type": region.type, "state": region.state,
                 "centroid": region.centroid.model_dump() if region.centroid else None}
+
+    def _named(words: str, options: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """The one city or county the words name exactly ("seattle" is Seattle, WA), when only
+        one does. "King County" names two (TX and WA): not this."""
+        name, state = split_state(words)
+        key = " ".join(name.lower().split())
+        exact = [o for o in options if o["type"] in PLACE_KINDS
+                 and " ".join(o["name"].split(",")[0].lower().split()) == key
+                 and (not state or (o.get("state") or "") == state)]
+        return exact[0] if len(exact) == 1 else None
 
     async def _ask_place(plan: CarePlan, config: RunnableConfig) -> list[AnyMessage]:
         need = plan.need(plan.focus or "")
@@ -423,6 +473,171 @@ def build_graph(
         args = AskPlaceArgs(need_code=need.code, need_label=need.label,
                             kind=place_kind(need.code) or "visit", stem=stem, note=note)
         return await _draw(ASK_PLACE, args.model_dump(), config)
+
+    def _centre(plan: CarePlan) -> tuple[float, float] | None:
+        """A point for the person's area: their own, or the middle of the Region's outline."""
+        if not plan.place:
+            return None
+        if plan.place.coords:
+            return plan.place.coords
+        geometry = plan.place.geometry or {}
+        rings = geometry.get("coordinates") or []
+        if geometry.get("type") == "MultiPolygon":
+            rings = [polygon[0] for polygon in rings if polygon]
+        elif geometry.get("type") == "Polygon":
+            rings = rings[:1]
+        points = [p for ring in rings for p in ring if isinstance(p, (list, tuple)) and len(p) >= 2]
+        if not points:
+            return None
+        return (round(sum(p[0] for p in points) / len(points), 5), round(sum(p[1] for p in points) / len(points), 5))
+
+    #: How far "nearby" reaches when the person's own area has nothing: about a city and the
+    #: ZIP codes around it. V2's distance is in miles.
+    NEARBY_MILES = 10
+
+    def _branches(plan: CarePlan, code: str, base: SearchParams, lead: str):
+        """Two ways to widen, tried side by side, each one boundary at a time:
+
+        - area: the same need, farther out: within NEARBY_MILES of the area, then anywhere.
+        - need: the area kept: the broader need, then general help (services that take
+          one-off requests and refer people on).
+
+        Each step: (what it did, the search, the needs it may match, what to say, the wider
+        need's name, how far it reaches)."""
+        need = plan.need(code)
+        label = need.label if need else label_of(code)
+        place = plan.place.label if plan.place else None
+        local = bool(base.region or base.coords)
+        near = f" near {place}" if place and local else ""
+        area: list[tuple[str, SearchParams, tuple[str, ...], str, str | None, str]] = []
+        if local:
+            centre = _centre(plan)
+            if centre:
+                area.append((f"area: {place or 'your area'} → within {NEARBY_MILES} mi",
+                             base.model_copy(update={"region": (), "coords": centre, "distance": NEARBY_MILES, "page": None}),
+                             (), f"{lead} Looking for {label.lower()} within {NEARBY_MILES} miles…", None, "nearby"))
+            area.append((f"area: {place or 'your area'} → anywhere",
+                         base.model_copy(update={"region": (), "coords": None, "distance": None, "page": None}),
+                         (), f"Looking for {label.lower()} farther away…", None, "anywhere"))
+        wide: list[tuple[str, SearchParams, tuple[str, ...], str, str | None, str]] = []
+        broad = broader_need(code)
+        if broad:
+            wide.append((f"need: {label} → {label_of(broad)}",
+                         base.model_copy(update={"needs": (broad,), "query": None, "page": None}), (broad,),
+                         f"Trying the broader need, {label_of(broad)}{near}…", label_of(broad), "place"))
+        wide.append((f"need: {label} → general help",
+                     base.model_copy(update={"needs": GENERAL_NEEDS, "query": None, "page": None}), GENERAL_NEEDS,
+                     f"Trying general help{near}: people who help with one-off needs…", "general help", "place"))
+        return {"area": area, "need": wide}
+
+    async def _run_branch(plan: CarePlan, code: str, tag: str, steps, calls: list[V2Call], turn: int,
+                          config: RunnableConfig, judged: bool) -> tuple[list[str], bool]:
+        """One branch, one step at a time, until a step finds something for the need (by V2's
+        match; for the model's own verdict, until a step finds anything new). Every answer is
+        filed under the need, marked with how it was found."""
+        need = plan.need(code)
+        done: list[str] = []
+        for step, wider, accept, says, wide_need, reach in steps:
+            await _activity(config, "widening", says, need_code=code, branch=tag,
+                            scope="anywhere" if reach == "anywhere" else "place" if reach == "place" else "nearby",
+                            broad=wide_need)
+            try:
+                attempt = await v2.search(wider)
+            except V2Error as error:
+                calls.append(V2Call(url=error.url, purpose="search", status=error.status, urgency=wider.urgency,
+                                    needs=list(wider.needs), query=wider.query, turn=turn))
+                continue
+            calls.append(V2Call(url=attempt.url, purpose="search", urgency=wider.urgency, needs=list(wider.needs),
+                                query=wider.query, total=total_of(attempt.response),
+                                weak_match=attempt.response.weak_match, turn=turn))
+            done.append(step)
+            before = {c.id for c in need.candidates} if need else set()
+            url, query = (need.v2_url, need.query) if need else (None, None)
+            file_results(plan, [code], attempt.response, attempt.url, need.query if need else None)
+            need = plan.need(code)
+            if need is not None:
+                # The need's own search stays its search: a wider answer only adds to the pool.
+                need.v2_url, need.query = url or need.v2_url, query or need.query
+                ids = {h.id for h in attempt.response.hits}
+                for c in need.candidates:
+                    if c.id in ids and c.id not in before:
+                        c.found_by = tag  # type: ignore[assignment]
+            fresh = bool(need and any(c.found_by == tag for c in need.candidates))
+            if covers(attempt.response, code, accept) or (judged and fresh):
+                return done, True
+        return done, False
+
+    async def _widen_both(plan: CarePlan, code: str, base: SearchParams, calls: list[V2Call], turn: int,
+                          config: RunnableConfig, lead: str, judged: bool) -> dict[str, tuple[list[str], bool]]:
+        """Both branches at once: neither waits for the other, and the agent judges what each
+        found. Returns, per branch, the steps it took and whether it found something."""
+        branches = _branches(plan, code, base, lead)
+        names = [name for name, steps in branches.items() if steps]
+        outcomes = await asyncio.gather(*(_run_branch(plan, code, name, branches[name], calls, turn, config, judged)
+                                          for name in names))
+        return dict(zip(names, outcomes))
+
+    def _widened_note(plan: CarePlan, code: str, outcome: dict[str, tuple[list[str], bool]]) -> str:
+        need = plan.need(code)
+        label = need.label if need else label_of(code)
+        place = plan.place.label if plan.place else "the person's area"
+        area_found = outcome.get("area", ([], False))[1]
+        need_found = outcome.get("need", ([], False))[1]
+        return (
+            f" Code widened the search two ways at once: the same need farther from {place} "
+            f"({'found some' if area_found else 'nothing'}), and broader or general help near {place} "
+            f"({'found some' if need_found else 'nothing'}). Each service says how it was found: "
+            "found=area is the right kind of help, farther away; found=need is near, more general. "
+            "Judge them, then present: service_ids for the ones that do this kind of help (wherever they "
+            "are), nearby_ids for near ones that could help or connect the person, and lead for which "
+            "group to show first from the kind of help. Say it plainly, for example: if you can travel, "
+            "this one does what you need; if you need something close, call this one: it can help or "
+            "connect you."
+        )
+
+    async def _widen(plan: CarePlan, code: str, params: SearchParams, result: Any, response: Any,
+                     calls: list[V2Call], turn: int, note: str, config: RunnableConfig) -> tuple[Any, Any, str]:
+        """V2 matched nothing to the need: widen both ways at once (_branches). Either finding
+        something is a widened search; neither is a possible service gap. The first answer is
+        filed as the need's own search, after the wider ones."""
+        need = plan.need(code)
+        label = need.label if need else label_of(code)
+        place = plan.place.label if plan.place else None
+        file_results(plan, [code], response, result.url, params.query)
+        outcome = await _widen_both(plan, code, params, calls, turn, config,
+                                    f"Nothing for {label.lower()}{f' near {place}' if place else ''}.", judged=False)
+        steps = [s for name in ("need", "area") for s in outcome.get(name, ([], False))[0]]
+        if any(found for _, found in outcome.values()):
+            await _activity(config, "found", "Found some by searching wider", need_code=code)
+            record_signal(plan, SearchSignal(kind="widened", need_code=code, need_label=label, place=place,
+                                             steps=steps, query=params.query, url=result.url, turn=turn))
+            return result, response, note + _widened_note(plan, code, outcome)
+        await _activity(config, "gap", "Nothing fits, even searching wider. Flagged as a possible service gap.",
+                        need_code=code, scope="anywhere")
+        record_signal(plan, SearchSignal(kind="service_gap", need_code=code, need_label=label, place=place,
+                                         steps=steps, query=params.query, url=result.url, turn=turn))
+        return result, response, note + (
+            f" Nothing covers {label}{f' near {place}' if place else ''}, even after widening"
+            f"{f' ({chr(59).join(steps)})' if steps else ''}. It is recorded as a possible service gap. Say so "
+            "plainly; offer what came back only as a place that may refer them on, and suggest calling 211."
+        )
+
+    async def _widen_judged(plan: CarePlan, code: str, calls: list[V2Call], turn: int,
+                            config: RunnableConfig) -> list[str]:
+        """The model read the results and none help: widen both ways at once, as code does,
+        filing every answer, and hand the model the new ones to judge."""
+        need = plan.need(code)
+        if need is None or not need.v2_url:
+            return []
+        base = params_from_url(need.v2_url)
+        rejected = set(need.shown)
+        outcome = await _widen_both(plan, code, base, calls, turn, config,
+                                    f"None of these help with {need.label.lower()}.", judged=True)
+        need = plan.need(code)
+        if need is not None:
+            # New ones first: what the model already turned down goes to the back of the pool.
+            need.candidates = [c for c in need.candidates if c.id not in rejected] + [c for c in need.candidates if c.id in rejected]
+        return [s for name in ("need", "area") for s in outcome.get(name, ([], False))[0]]
 
     async def _show_more(plan: CarePlan, need: PlanNeed, calls: list[dict[str, Any]], turn: int) -> None:
         """The next page of the need's last search, same parameters: what is new joins the end
@@ -559,7 +774,8 @@ def build_graph(
     # ---- fan_out: ack, triage and agent at once ----
 
     async def fan_out(state: AgentState) -> dict[str, Any]:
-        return {"turn": len(_humans(state)), "questions": 0, "triage_question": None, "ack_text": ""}
+        return {"turn": len(_humans(state)), "questions": 0, "triage_question": None, "ack_text": "",
+                "widened_codes": [], "widened_steps": {}}
 
     async def ack(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         plan = plan_of(state)
@@ -688,6 +904,11 @@ def build_graph(
         ]
         scratch = list(state.get("scratch") or [])
         prompt = [*transcript, HumanMessage(AGENT_NOTES.format(notes=_notes(state, plan))), *scratch]
+        focus = plan.need(plan.focus) if plan.focus else None
+        await _activity(config, "thinking",
+                        "Reading what you said…" if not scratch else
+                        (f"Choosing the best for {focus.label.lower()}…" if focus else "Thinking…"),
+                        need_code=plan.focus)
         message = await model.agent_step(
             AgentStep(
                 messages=prompt,
@@ -722,10 +943,12 @@ def build_graph(
         )
 
     async def _present(plan: CarePlan, ids: list[str] | None, found: list[str], calls: list[V2Call],
-                       config: RunnableConfig) -> tuple[list[AnyMessage], list[str]]:
-        """Draw the cards. Every service shown is one V2 sent: an id from nowhere is dropped."""
+                       config: RunnableConfig, nearby: list[str] | None = None,
+                       lead: str = "exact") -> tuple[list[AnyMessage], list[str]]:
+        """Draw the cards. Every service shown is one V2 sent: an id from nowhere is dropped.
+        `nearby`: a second group, near the person and more general (after a widened search)."""
         known = {c.id for n in plan.needs for c in n.candidates}
-        dropped = [i for i in ids or [] if i not in known]
+        dropped = [i for i in [*(ids or []), *(nearby or [])] if i not in known]
         messages: list[AnyMessage] = []
         for need in plan.needs:
             if need.origin == "v2_inferred" and need.code != UNKNOWN_NEED:
@@ -741,12 +964,15 @@ def build_graph(
             else:
                 pool = {c.id for c in need.candidates}
                 order = list(dict.fromkeys(i for i in ids if i in pool))[:MAX_SHOWN]
+            pool_ids = {c.id for c in need.candidates}
+            near = [i for i in dict.fromkeys(nearby or []) if i in pool_ids and i not in order][:MAX_SHOWN]
             # One list per need, edited in place: no change, nothing new to draw.
-            if not order or order == need.shown:
+            if (not order and not near) or (order == need.shown and near == need.nearby):
                 continue
-            need.shown = order
+            need.shown, need.nearby = order, near
+            need.lead = "nearby" if lead == "nearby" and near else "exact"  # type: ignore[assignment]
             by_id = {c.id: c for c in need.candidates}
-            resources = [by_id[i] for i in order]
+            resources = [by_id[i] for i in [*order, *near]]
             call = next((c for c in reversed(calls) if c.url == need.v2_url), None)
             total = call.total if call else None
             args = ShowResourcesArgs(
@@ -776,6 +1002,7 @@ def build_graph(
                         "id": c.id, "name": c.name, "organization": c.organization,
                         "covers": c.matched_needs, "about": (c.description or "")[:160],
                         **({"virtual": True} if c.virtual else {}),
+                        **({"found": c.found_by} if c.found_by else {}),
                         "_locations": [{"id": c.id, "place": place, "miles": c.distance_miles}],
                     }
                 else:
@@ -818,7 +1045,12 @@ def build_graph(
             except ValidationError as error:
                 results[call["id"]] = f"error: {error.errors()[:3]}"
                 continue
+            before = len(plan.signals)
             plan = refocus(apply_update(plan, update, turn))
+            for signal in plan.signals[before:]:
+                if signal.kind == "reassessed":
+                    await _activity(config, "reassessed", f"Changed my read: {'; '.join(signal.steps)}",
+                                    need_code=signal.need_code)
             results[call["id"]] = "recorded. Needs: " + (", ".join(
                 f"{n.code} ({n.urgency}, {n.status})" for n in plan.needs if n.origin != "v2_inferred")
                 or "none") + (f". Active: {plan.focus}" if plan.focus else "")
@@ -834,6 +1066,7 @@ def build_graph(
             except ValidationError as error:
                 results[call["id"]] = f"error: {error.errors()[:3]}"
                 continue
+            await _activity(config, "place", f"Looking up {words}…")
             found_places = await _find_place(words, place_calls, turn)
             place_options.update({o["id"]: o for o in found_places})
             if len(found_places) == 1 and found_places[0]["type"] == "zip":
@@ -841,6 +1074,13 @@ def build_graph(
                 name = await _set_place(plan, found_places[0]["id"], place_options, place_calls, turn)
                 results[call["id"]] = f"set: {name}" if name else "nothing found for that ZIP code"
                 continue
+            town = _named(words, found_places)
+            if town is not None:
+                # The words name one city or county exactly: not ambiguous either.
+                name = await _set_place(plan, town["id"], place_options, place_calls, turn)
+                if name:
+                    results[call["id"]] = f"set: {name}"
+                    continue
             looked_up = looked_up or bool(found_places)
             results[call["id"]] = (
                 "found: " + json.dumps([{"id": o["id"], "name": o["name"]} for o in found_places])
@@ -927,6 +1167,12 @@ def build_graph(
             searches += 1
             jobs.append((call, codes, params))
 
+        for _, codes, p in jobs:
+            need = plan.need(codes[0]) if codes else None
+            near = f" near {plan.place.label}" if plan.place and plan.place.label and (p.region or p.coords) else ""
+            await _activity(config, "searching", f"Searching for “{p.query or (need.label if need else 'help')}”{near}",
+                            need_code=codes[0] if codes else None, scope="place" if near else "anywhere")
+
         async def send(params: SearchParams):
             try:
                 return await v2.search(params)
@@ -943,6 +1189,12 @@ def build_graph(
             v2_calls.append(V2Call(url=result.url, purpose="search", urgency=params.urgency,
                                    needs=codes, query=params.query, total=total_of(response),
                                    weak_match=response.weak_match, turn=turn))
+            # Nothing for the need: widen in code, the area first, then the need, and keep
+            # the outcome as a signal either way.
+            widened_here = False
+            if len(codes) == 1 and codes[0] != UNKNOWN_NEED and not covers(response, codes[0]):
+                result, response, note = await _widen(plan, codes[0], params, result, response, v2_calls, turn, note, config)
+                widened_here = True
             filed = codes
             if not codes:
                 # Words only: show V2's guesses as badges, and the hits in one group.
@@ -960,7 +1212,8 @@ def build_graph(
                     filed = [UNKNOWN_NEED]
             else:
                 plan.needs = [n for n in plan.needs if n.code != UNKNOWN_NEED]
-            file_results(plan, filed, response, result.url, params.query)
+            if not widened_here:
+                file_results(plan, filed, response, result.url, params.query)
             found += [c for c in filed if c not in found]
             results[call["id"]] = _services_text(plan, filed, total_of(response), response.weak_match) + note
 
@@ -1000,7 +1253,11 @@ def build_graph(
                 continue
             # Code asks for the place itself, and a question is asked once a conversation.
             asked = {_norm(q["stem"]) for q in followups.values()}
-            kept = [q for q in parsed.questions if not PLACE_QUESTION.search(q.stem) and _norm(q.stem) not in asked]
+            # A question whose answers are places find_place returned is the way to pick one:
+            # it stays, whatever its words.
+            picks = lambda q: bool(q.choices) and all(c.value in place_options for c in q.choices)  # noqa: E731
+            kept = [q for q in parsed.questions
+                    if (picks(q) or not PLACE_QUESTION.search(q.stem)) and _norm(q.stem) not in asked]
             if not kept:
                 results[call["id"]] = ("dropped, nothing was shown: code asks for the place itself, "
                                        "and a question already asked is never asked again")
@@ -1023,14 +1280,53 @@ def build_graph(
                                    + ". The answers come back on a later turn."
                                    + (f" {dropped_q} dropped: about the place, or asked before." if dropped_q else ""))
 
-        # 4. Present: the cards, then the model's sentences. This ends the turn.
+        # 4. Present: the cards, then the model's sentences. This ends the turn, unless the
+        #    model found none that help: then code widens once and it judges again.
+        widened_steps: dict[str, list[str]] = dict(state.get("widened_steps") or {})
+
+        def prior_steps(plan: CarePlan, code: str) -> list[str]:
+            return next((s.steps for s in reversed(plan.signals) if s.need_code == code and s.kind != "reassessed"), [])
+
         for call in named(PRESENT)[:1]:
             try:
                 args = PresentArgs.model_validate(call["args"])
             except ValidationError as error:
                 results[call["id"]] = f"error: {error.errors()[:3]}"
                 continue
-            cards, dropped = await _present(plan, args.service_ids, found, v2_calls, config)
+            focus = plan.need(plan.focus) if plan.focus else None
+            widened_codes = list(state.get("widened_codes") or [])
+            if (args.fit == "none" and focus is not None and focus.code not in widened_codes
+                    and searches < SEARCH_LIMIT and not plan.danger):
+                # None help: widen once, and judge again. The turn goes on.
+                steps = await _widen_judged(plan, focus.code, v2_calls, turn, config)
+                widened_codes.append(focus.code)
+                state["widened_codes"] = widened_codes  # for the rest of this step
+                widened_steps[focus.code] = steps
+                searches += len(steps)
+                if steps:
+                    found += [focus.code] if focus.code not in found else []
+                    results[call["id"]] = (
+                        f"not presented: you found none that help, so code widened the search ({'; '.join(steps)}). "
+                        "New results, newest first: " + _services_text(plan, [focus.code], None, False)
+                        + " Judge them the same way, then call present_plan again with fit."
+                    )
+                    continue
+            if focus is not None:
+                if args.fit == "none":
+                    record_signal(plan, SearchSignal(
+                        kind="service_gap", need_code=focus.code, need_label=focus.label,
+                        place=plan.place.label if plan.place else None,
+                        steps=widened_steps.get(focus.code) or prior_steps(plan, focus.code),
+                        query=focus.query, url=focus.v2_url, judged_by="agent", turn=turn))
+                    await _activity(config, "gap", "None of these help. Flagged as a possible service gap.",
+                                    need_code=focus.code)
+                elif focus.code in widened_codes:
+                    record_signal(plan, SearchSignal(
+                        kind="widened", need_code=focus.code, need_label=focus.label,
+                        place=plan.place.label if plan.place else None,
+                        steps=widened_steps.get(focus.code) or prior_steps(plan, focus.code),
+                        query=focus.query, url=focus.v2_url, judged_by="agent", turn=turn))
+            cards, dropped = await _present(plan, args.service_ids, found, v2_calls, config, args.nearby_ids, args.lead)
             page += cards
             page.append(await _say(_safe_message(args.message, FALLBACK_MESSAGE), config))
             presented = True
@@ -1054,6 +1350,8 @@ def build_graph(
             "hotline_turn": hotline_turn,
             "found": found,
             "presented": presented,
+            "widened_codes": list(state.get("widened_codes") or []),
+            "widened_steps": widened_steps,
             "messages": page,
         }
 

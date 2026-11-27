@@ -163,19 +163,13 @@ test('a need that waits is a tap away: it becomes the one worked now', async ({ 
   await expect(page.getByTestId('result')).toHaveCount(4);
 });
 
-test('the list pages, and a page past what is loaded is V2\'s next page', async ({ page }) => {
+test('the count is what the agent kept, and paging shows only when there is more to see', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'The veteran' }).click();
   await expect(page.getByTestId('result')).toHaveCount(4);
-  await expect(page.getByTestId('pager-range')).toHaveText('1–4 of 5');
-  const ids = await page.getByTestId('result').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-resource-id')));
-  await page.getByTestId('pager-next').click();
-  // Only 8 in all: they fit one page of 10.
-  await expect(page.getByTestId('result')).toHaveCount(7);
-  await expect(page.getByTestId('pager-range')).toHaveText('1–7 of 8');
-  // Nothing already there moved.
-  const after = await page.getByTestId('result').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-resource-id')));
-  expect(after.slice(0, 4)).toEqual(ids);
+  // The agent kept 4 of the 5 V2 returned.
+  await expect(page.getByTestId('results-count')).toHaveText('4 relevant · from 5 results');
+  await expect(page.getByTestId('pager')).toHaveCount(0);
 });
 
 test('the plan shares by email, text or PDF, and a second add says so with Undo', async ({ page }) => {
@@ -198,6 +192,65 @@ test('the plan shares by email, text or PDF, and a second add says so with Undo'
   await expect(page.getByTestId('plan-count')).toHaveText('2');
   await toast.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByTestId('plan-count')).toHaveText('1');
+});
+
+test('nothing near the person, even searching wider, is flagged as a possible service gap', async ({ page }) => {
+  await page.goto('/');
+  const input = page.getByRole('textbox').first();
+  await input.fill('I need help moving to my section 8 housing I just got');
+  await input.press('Enter');
+  await answerPlace(page, '98101');
+  // Code widened the search (the area, then the broader need) and found nothing that fits.
+  await expect(page.getByTestId('service-gap')).toContainText('possible service gap');
+  // The page keeps what the agent did, step by step: the lookup, the search near the
+  // person, the two widenings, and the gap.
+  const trail = page.getByTestId('agent-trail').locator('li');
+  await expect.poll(() => trail.evaluateAll((items) => items.map((i) => i.getAttribute('data-kind')))).toEqual(
+    ['place', 'searching', 'widening', 'widening', 'widening', 'widening', 'gap'],
+  );
+  // Both ways at once: the need near the person, and the same need farther out.
+  const said = page.getByTestId('agent-trail');
+  for (const step of ['Tried Transportation nearby', 'Tried general help nearby', 'Searched within 10 mi', 'Searched farther away']) {
+    await expect(said).toContainText(step);
+  }
+  // The last resort: a person at 211, with the session id to hand over.
+  const handoff = page.getByTestId('handoff-211');
+  await expect(handoff.getByTestId('call-211')).toHaveAttribute('href', 'tel:211');
+  await expect(handoff.getByTestId('session-id')).toContainText(/[0-9A-Z]{4}-[0-9A-Z]{4}/);
+  // Nothing fits, so what is listed is not called relevant.
+  await expect(page.getByTestId('results-count')).toContainText('that may refer you on');
+  await expect(page.getByTestId('result').first()).toBeVisible(); // what came back, to refer on
+  const plan = await openPlan(page);
+  const signal = plan.getByTestId('plan-signals').locator('[data-kind="service_gap"]');
+  await expect(signal).toContainText('Help Moving My Things');
+  await expect(signal).toContainText('area: 98101');
+  await expect(plan.getByTestId('case-notes')).toContainText('Possible service gap');
+});
+
+test('a need already covered by a service in the plan is skipped: Next becomes Finish', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'The veteran' }).click();
+  await expect(page.getByTestId('next-need')).toContainText('Finding a Job');
+  // Rent is covered: a program in the plan (the first add opens the plan; close it).
+  await page.getByTestId('result-open').first().click();
+  await page.getByTestId('result-add').first().click();
+  await expect(page.getByTestId('care-plan-sheet')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('care-plan-sheet')).toHaveCount(0);
+  // Jobs next, from its tab. Rent waits, but it is covered: nothing is left to go to.
+  await page.getByTestId('need-steps').locator('[data-need="N-WRK-01"] button').click();
+  await page.getByTestId('skip-place').click();
+  await expect(page.getByTestId('next-need')).toContainText('Finish');
+});
+
+test('when the results come, the steps fold into "Results found", and the agent\'s words take the space', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'The veteran' }).click();
+  await expect(page.getByTestId('results-ready')).toContainText('Results found');
+  await expect(page.getByTestId('results-ready')).toHaveCount(0, { timeout: 4000 });
+  const words = page.getByTestId('narration');
+  await expect(words).toContainText('Thank you for your service');
+  await expect(words).toHaveCSS('font-size', '18px');
 });
 
 test('the ack shows first, before any card, and the reply does not repeat it', async ({ page }) => {

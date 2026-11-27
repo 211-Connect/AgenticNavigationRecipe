@@ -171,6 +171,20 @@
           "title": "Place Declined",
           "type": "boolean"
         },
+        "retired": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Retired",
+          "type": "array"
+        },
+        "signals": {
+          "items": {
+            "$ref": "#/$defs/SearchSignal"
+          },
+          "title": "Signals",
+          "type": "array"
+        },
         "stance_direction": {
           "anyOf": [
             {
@@ -478,6 +492,22 @@
         "label": {
           "title": "Label",
           "type": "string"
+        },
+        "lead": {
+          "default": "exact",
+          "enum": [
+            "exact",
+            "nearby"
+          ],
+          "title": "Lead",
+          "type": "string"
+        },
+        "nearby": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Nearby",
+          "type": "array"
         },
         "needs_place": {
           "default": false,
@@ -824,6 +854,22 @@
           "default": null,
           "title": "Email"
         },
+        "found_by": {
+          "anyOf": [
+            {
+              "enum": [
+                "area",
+                "need"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Found By"
+        },
         "id": {
           "title": "Id",
           "type": "string"
@@ -958,6 +1004,92 @@
         "name"
       ],
       "title": "Resource",
+      "type": "object"
+    },
+    "SearchSignal": {
+      "description": "A search that needed help, kept for reporting.\n\n`widened`: nothing covered the need until the search was loosened (the area, then the\nneed). `service_gap`: nothing covered it even then; a sign the data, or the service, is\nmissing in that area. `reassessed`: the agent corrected a need it had recorded, from what\nit learned since (`steps` says from what to what).",
+      "properties": {
+        "judged_by": {
+          "default": "code",
+          "enum": [
+            "code",
+            "agent"
+          ],
+          "title": "Judged By",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "widened",
+            "service_gap",
+            "reassessed"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "need_code": {
+          "title": "Need Code",
+          "type": "string"
+        },
+        "need_label": {
+          "title": "Need Label",
+          "type": "string"
+        },
+        "place": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Place"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Query"
+        },
+        "steps": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "turn": {
+          "default": 0,
+          "title": "Turn",
+          "type": "integer"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        }
+      },
+      "required": [
+        "kind",
+        "need_code",
+        "need_label"
+      ],
+      "title": "SearchSignal",
       "type": "object"
     },
     "SharedState": {

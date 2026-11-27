@@ -19,7 +19,7 @@ import { useCarePlan } from '@/lib/care-plan-context';
  * - A county or a ZIP code is asked for first; a street address only if the person offers it.
  */
 export function AskPlaceCard({ args }: { args: Partial<AskPlaceArgs> }) {
-  const { plan, send, act, running } = useCarePlan();
+  const { plan, send, act, running, calls } = useCarePlan();
   const [text, setText] = useState('');
   const [sent, setSent] = useState<string | null>(null);
   const [missed, setMissed] = useState(false);
@@ -33,6 +33,10 @@ export function AskPlaceCard({ args }: { args: Partial<AskPlaceArgs> }) {
     wasRunning.current = running;
   }, [running, sent, plan?.place]);
   if (!args.need_code || !args.stem) return null;
+  // Found some places, but more than one could fit: the agent asks which. Not "not found".
+  const lookups = calls.filter((c) => c.purpose === 'place_lookup');
+  const lastTurn = lookups.at(-1)?.turn;
+  const lookupFound = lookups.some((c) => c.turn === lastTurn && (c.total ?? 0) > 0);
 
   const place = plan?.place?.label;
   if (place || plan?.place_declined) {
@@ -65,7 +69,7 @@ export function AskPlaceCard({ args }: { args: Partial<AskPlaceArgs> }) {
           </h3>
           {missed && (
             <p className="text-sm" role="status" data-testid="ask-place-missed">
-              Not found. Try a ZIP code.
+              {lookupFound ? 'Which one? Pick it below, or type a ZIP code.' : 'Not found. Try a ZIP code.'}
             </p>
           )}
         </div>

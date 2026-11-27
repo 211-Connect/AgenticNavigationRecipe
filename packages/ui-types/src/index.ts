@@ -158,6 +158,7 @@ export interface Resource {
   directions_url?: string | null;
   distance_miles?: number | null;
   email?: string | null;
+  found_by?: ('area' | 'need') | null;
   id: string;
   location_name?: string | null;
   location_note?: string | null;
@@ -201,6 +202,8 @@ export interface CarePlan {
   passed_needs?: string[];
   place?: Place | null;
   place_declined?: boolean;
+  retired?: string[];
+  signals?: SearchSignal[];
   stance_direction?: CodeNote | null;
   stance_relationship?: CodeNote | null;
   tenant_id?: string;
@@ -239,6 +242,8 @@ export interface PlanNeed {
   code: string;
   intent?: IntentEcho | null;
   label: string;
+  lead?: 'exact' | 'nearby';
+  nearby?: string[];
   needs_place?: boolean;
   origin?: 'model' | 'answer' | 'v2_inferred';
   picked?: {
@@ -278,6 +283,28 @@ export interface Place {
   } | null;
   label?: string | null;
   region?: string[];
+}
+/**
+ * A search that needed help, kept for reporting.
+ *
+ * `widened`: nothing covered the need until the search was loosened (the area, then the
+ * need). `service_gap`: nothing covered it even then; a sign the data, or the service, is
+ * missing in that area. `reassessed`: the agent corrected a need it had recorded, from what
+ * it learned since (`steps` says from what to what).
+ *
+ * This interface was referenced by `UiContract`'s JSON-Schema
+ * via the `definition` "SearchSignal".
+ */
+export interface SearchSignal {
+  judged_by?: 'code' | 'agent';
+  kind: 'widened' | 'service_gap' | 'reassessed';
+  need_code: string;
+  need_label: string;
+  place?: string | null;
+  query?: string | null;
+  steps?: string[];
+  turn?: number;
+  url?: string | null;
 }
 /**
  * An answer tapped on a question. Held on the page during a run, then sent as input.

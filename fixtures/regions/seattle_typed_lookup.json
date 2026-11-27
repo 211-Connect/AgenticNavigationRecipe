@@ -1,0 +1,1 @@
+{"_meta":{"recorded":"live, dev gateway, 2026-11-26","note":"Regions are not tenant data."},"path":"/v1/internal/regions","request":{"q":"seattle","types":"place,county","limit":"5"},"status":200,"body":{"items":[{"id":"place:5363000","type":"place","name":"Seattle","state":"WA","centroid":{"lat":47.62110595334099,"lng":-122.32435913794346}}]}}

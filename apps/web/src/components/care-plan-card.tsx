@@ -12,6 +12,7 @@ import { useCarePlan } from '@/lib/use-care-plan';
 import { cn } from '@/lib/utils';
 import { printPlan } from '@/lib/print-plan';
 import { linesOf } from '@/lib/story';
+import { shortSession } from '@/components/handoff';
 
 /** V2's intent echo: who set the value, and whether V2 uses it or would ask about it. */
 function Echo({ echo, what }: { echo?: IntentEcho | null; what: string }) {
@@ -48,14 +49,15 @@ const STATUS: Record<string, string> = { active: 'Now', waiting: 'Up next', done
  * V2 does not read them yet, so they are marked coming soon.
  */
 export function CarePlanCard() {
-  const { plan, act, running, messages } = useCarePlan();
+  const { plan, act, running, messages, sessionId } = useCarePlan();
+  const session = shortSession(sessionId);
   const said = linesOf(messages).filter((l) => l.role === 'user').map((l) => l.text);
   const [copied, setCopied] = useState(false);
   const { own, guessed } = splitNeeds(plan);
   const notes = plan?.case_notes ?? [];
 
   const copy = async () => {
-    await navigator.clipboard.writeText(planAsText(plan, said));
+    await navigator.clipboard.writeText(planAsText(plan, said, session));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -74,7 +76,7 @@ export function CarePlanCard() {
           to print or save as a PDF. Nothing is sent from here. */}
       <div role="group" aria-label="Share the plan" className="flex flex-wrap gap-1.5" data-testid="plan-share">
         <a
-          href={`mailto:?subject=${encodeURIComponent('Care plan')}&body=${encodeURIComponent(planAsText(plan, said))}`}
+          href={`mailto:?subject=${encodeURIComponent('Care plan')}&body=${encodeURIComponent(planAsText(plan, said, session))}`}
           aria-disabled={added === 0}
           className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), added === 0 && 'pointer-events-none opacity-50')}
         >
@@ -82,14 +84,14 @@ export function CarePlanCard() {
           Email
         </a>
         <a
-          href={`sms:?&body=${encodeURIComponent(planAsText(plan, said))}`}
+          href={`sms:?&body=${encodeURIComponent(planAsText(plan, said, session))}`}
           aria-disabled={added === 0}
           className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), added === 0 && 'pointer-events-none opacity-50')}
         >
           <MessageSquare className="size-3.5" aria-hidden="true" />
           Text
         </a>
-        <Button variant="outline" size="sm" onClick={() => printPlan(plan, said)} disabled={added === 0}>
+        <Button variant="outline" size="sm" onClick={() => printPlan(plan, said, session)} disabled={added === 0}>
           <FileDown className="size-3.5" aria-hidden="true" />
           PDF
         </Button>
@@ -103,7 +105,9 @@ export function CarePlanCard() {
           <li key={need.code} className="flex flex-col gap-2 p-3" data-testid="plan-need" data-need={need.code}>
             <div className="flex flex-wrap items-center gap-1.5">
               <h3 className="text-sm font-semibold">{need.label}</h3>
-              <Badge className={urgencyTone(need.urgency)} data-testid="need-urgency">{URGENCY_LABELS[need.urgency ?? 'U-X']}</Badge>
+              {need.urgency && need.urgency !== 'U-X' && (
+                <Badge className={urgencyTone(need.urgency)} data-testid="need-urgency">{URGENCY_LABELS[need.urgency]}</Badge>
+              )}
               {need.status && (
                 <Badge className={need.status === 'active' ? 'border-brand text-brand' : 'font-normal text-muted-foreground'} data-testid="need-status">
                   {STATUS[need.status]}
@@ -202,6 +206,31 @@ export function CarePlanCard() {
                   {plan?.place?.region?.length ? <span className="font-mono text-xs text-muted-foreground"> · {plan.place.region.join(', ')}</span> : null}
                 </p>
               )}
+            </section>
+          )}
+
+          {(plan?.signals ?? []).length > 0 && (
+            <section aria-labelledby="plan-signals" className="flex flex-col gap-1.5" data-testid="plan-signals">
+              <h4 id="plan-signals" className="text-xs font-medium text-muted-foreground">Search signals</h4>
+              <ul className="flex flex-col gap-1">
+                {(plan?.signals ?? []).map((s) => (
+                  <li key={`${s.kind}-${s.need_code}-${s.place ?? ''}`} data-kind={s.kind} className="flex flex-col">
+                    <span className="flex items-center gap-1.5">
+                      <Badge className={s.kind === 'service_gap' ? 'border-amber-300 bg-amber-50 text-amber-900' : s.kind === 'reassessed' ? 'border-violet-300 bg-violet-50 text-violet-900' : 'border-brand/30 text-brand'}>
+                        {s.kind === 'service_gap' ? 'Possible service gap' : s.kind === 'reassessed' ? 'Reassessed' : 'Widened'}
+                      </Badge>
+                      {s.judged_by === 'agent' && s.kind !== 'reassessed' && (
+                        <span className="text-[11px] text-muted-foreground" title="The agent read the results and judged them">judged by the agent</span>
+                      )}
+                      <span className="font-medium">{s.need_label}</span>
+                      <span className="font-mono text-xs text-muted-foreground">{s.need_code}</span>
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {[s.place, ...(s.steps ?? [])].filter(Boolean).join(' · ')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
 

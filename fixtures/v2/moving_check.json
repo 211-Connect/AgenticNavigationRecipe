@@ -1,0 +1,115 @@
+{
+  "_meta": {
+    "note": "Emergency check of the moving scenario: no question."
+  },
+  "request": {
+    "query": "I need help moving to my section 8 housing I just got",
+    "clarify": "never",
+    "limit": "1"
+  },
+  "status": 200,
+  "body": {
+    "search": {
+      "took": 12,
+      "timed_out": false,
+      "_shards": {
+        "total": 1,
+        "successful": 1,
+        "skipped": 0,
+        "failed": 0
+      },
+      "hits": {
+        "total": {
+          "value": 6,
+          "relation": "eq"
+        },
+        "max_score": 9.81,
+        "hits": [
+          {
+            "_index": "hybrid_search_resources_fixture",
+            "_id": "fixture-019",
+            "_score": 9.81,
+            "_source": {
+              "id": "fixture-019",
+              "service_at_location_id": "sal-fixture-019",
+              "service_id": "svc-fixture-019",
+              "service_area_id": null,
+              "tenant_id": "bad518d2-c4f3-4e41-9692-17b48f2f384e",
+              "name": "WIC Clinic",
+              "description": "WIC Clinic. Synthetic record for offline tests.",
+              "summary": null,
+              "phone": "(555) 010-019",
+              "url": "https://example.org/",
+              "email": null,
+              "schedule": "Mon-Fri 9:00 am - 5:00 pm",
+              "service": {
+                "name": "WIC Clinic",
+                "alert": null,
+                "alert_date": null,
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "eligibility": null,
+                "application_process": null
+              },
+              "location": {
+                "name": "Example Health District office",
+                "alternate_name": null,
+                "description": null,
+                "summary": null,
+                "point": {
+                  "type": "Point",
+                  "coordinates": [
+                    -122.9,
+                    47.04
+                  ]
+                },
+                "physical_address": {
+                  "address_1": "119 Example Ave",
+                  "address_2": null,
+                  "city": "Olympia",
+                  "state": "WA",
+                  "country": "US",
+                  "postal_code": "98501"
+                }
+              },
+              "organization": {
+                "id": "org-fixture-019",
+                "name": "Example Health District",
+                "alternate_name": null,
+                "description": null,
+                "summary": null
+              },
+              "taxonomies": [],
+              "facets": {},
+              "taxonomy_names": {},
+              "attribute_values": {},
+              "minimum_age": null,
+              "maximum_age": null,
+              "priority": 0,
+              "pinned": false,
+              "attribution": "Washington 211 (synthetic fixture)"
+            }
+          }
+        ]
+      }
+    },
+    "facets": [],
+    "weak_match": false,
+    "intent": {
+      "query": "Where is the WIC office?",
+      "needs": [],
+      "urgency": {
+        "value": "U-X",
+        "source": "default",
+        "state": "drop"
+      }
+    },
+    "clarification": {
+      "rules_version": "fixture-rule-v1",
+      "questions": []
+    },
+    "model_version": "fixture-model",
+    "rules_version": "fixture-rule-v1"
+  }
+}

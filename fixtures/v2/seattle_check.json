@@ -1,0 +1,41 @@
+{
+  "_meta": {
+    "recorded": "synthetic",
+    "note": "Emergency check of the words \"seattle\": no question."
+  },
+  "request": {
+    "query": "seattle",
+    "clarify": "never",
+    "limit": "1"
+  },
+  "status": 200,
+  "body": {
+    "search": {
+      "hits": {
+        "total": {
+          "value": 0,
+          "relation": "eq"
+        },
+        "max_score": null,
+        "hits": []
+      }
+    },
+    "facets": [],
+    "weak_match": true,
+    "intent": {
+      "query": null,
+      "needs": [],
+      "urgency": {
+        "value": "U-X",
+        "source": "default",
+        "state": "drop"
+      }
+    },
+    "clarification": {
+      "rules_version": "synthetic",
+      "questions": []
+    },
+    "model_version": null,
+    "rules_version": "synthetic"
+  }
+}

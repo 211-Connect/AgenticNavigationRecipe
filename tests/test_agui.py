@@ -160,3 +160,26 @@ def test_the_server_exposes_one_agui_endpoint(monkeypatch):
     assert '"type":"RUN_STARTED"' in text and '"toolCallName":"show_resources"' in text
     assert '"type":"RUN_FINISHED"' in text
     settings.get_settings.cache_clear()
+
+
+async def test_the_agent_says_what_it_is_doing_as_custom_events_in_order():
+    """Status for the page: one CUSTOM event as each step starts. Not chat, not state."""
+    wire = Wire()
+    await wire.run(user_text("moving"))
+    events = await wire.run("98101")
+    said = [e["value"] for e in events if e["type"] == "CUSTOM" and e["name"] == "agent_activity"]
+    kinds = [s["kind"] for s in said]
+    # Reads, looks up the ZIP, searches near it, widens twice, then says it found nothing.
+    assert kinds[:2] == ["thinking", "place"]
+    assert kinds.index("searching") < kinds.index("widening") < kinds.index("gap")
+    assert [s for s in said if s["kind"] == "widening"][0]["text"].startswith("Nothing for help moving my things near 98101")
+    # Both ways at once: the need near the person (broader, then general), the area farther out.
+    by_branch = {}
+    for s in said:
+        if s["kind"] == "widening":
+            by_branch.setdefault(s["branch"], []).append((s.get("broad"), s.get("scope")))
+    assert by_branch == {"need": [("Transportation", "place"), ("general help", "place")],
+                         "area": [(None, "nearby"), (None, "anywhere")]}
+    # The status is not kept: no message and no state carries it.
+    final = [e for e in events if e["type"] == "STATE_SNAPSHOT"][-1]["snapshot"]
+    assert "agent_activity" not in json.dumps(final)

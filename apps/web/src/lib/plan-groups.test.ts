@@ -35,3 +35,15 @@ describe('a service at several locations is one row', () => {
     expect(placeOf(need.candidates![1])).toBe('Seattle');
   });
 });
+
+describe('two groups after a widened search', () => {
+  it('lists the exact matches, then the nearby help, and marks which group each is in', () => {
+    const need: PlanNeed = {
+      code: 'N-TRN-04', label: 'Help Moving My Things',
+      candidates: [{ id: 'far', name: 'Movers' }, { id: 'near', name: 'Neighbors in Need' }, { id: 'other', name: 'Other' }],
+      shown: ['far'], nearby: ['near'], lead: 'nearby',
+    };
+    const groups = groupsOf(need);
+    expect(groups.map((g) => [g.chosen.id, g.section])).toEqual([['far', 'exact'], ['near', 'nearby']]);
+  });
+});

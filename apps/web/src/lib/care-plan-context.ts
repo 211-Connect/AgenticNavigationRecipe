@@ -14,7 +14,26 @@ export type ChatMessage = {
   toolCalls?: { id: string; function: { name: string; arguments: string } }[];
 };
 
+/** What the agent is doing now, from its `agent_activity` events. Cleared when a run ends. */
+export type Activity = {
+  kind: 'thinking' | 'place' | 'searching' | 'widening' | 'found' | 'gap' | 'reassessed';
+  text: string;
+  need_code?: string | null;
+  /** How far the search reaches: the person's area, about 10 miles around it, or anywhere. */
+  scope?: 'place' | 'nearby' | 'anywhere';
+  /** Which way a widened search went: `area` (same need, farther) or `need` (wider need, near). */
+  branch?: 'area' | 'need';
+  /** The broader need a widened search used. */
+  broad?: string | null;
+};
+
 export type CarePlanContext = {
+  /** This conversation's thread on the agent server, to hand it to a person at 211. */
+  sessionId?: string;
+  /** The step the agent is on, while a run goes. */
+  activity: Activity | null;
+  /** Every step of the last run, in order. */
+  trail?: Activity[];
   /** The conversation, oldest first. */
   messages: ChatMessage[];
   plan: CarePlan | undefined;

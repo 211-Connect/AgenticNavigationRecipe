@@ -26,7 +26,8 @@ function NeedStep({ need, codes, viewing }: { need: PlanNeed; codes: boolean; vi
   const { view } = useView();
   const { act, running } = useCarePlan();
   const status = need.status ?? 'waiting';
-  const urgency = URGENCY_LABELS[need.urgency ?? 'U-X'];
+  // Said only when the person said it.
+  const urgency = need.urgency && need.urgency !== 'U-X' ? URGENCY_LABELS[need.urgency] : null;
   return (
     <li data-testid="need-step" data-need={need.code} data-status={status} aria-current={status === 'active' ? 'step' : undefined}>
       <button
@@ -38,7 +39,7 @@ function NeedStep({ need, codes, viewing }: { need: PlanNeed; codes: boolean; vi
           if (status === 'waiting') act({ type: 'focus_need', resource_id: '', need_code: need.code });
           view(status === 'active' ? null : need.code);
         }}
-        title={`${need.code} · ${urgency}${need.intent ? ` · ${echoText(need.intent)}` : ''}`}
+        title={[need.code, urgency, need.intent ? echoText(need.intent) : null].filter(Boolean).join(' · ')}
         className={cn(
           'flex min-h-11 items-center gap-1.5 border-b-2 px-1 text-left text-sm focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none md:min-h-9',
           viewing ? 'border-brand text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -55,7 +56,7 @@ function NeedStep({ need, codes, viewing }: { need: PlanNeed; codes: boolean; vi
           ) : null}
         </span>
         <span className="sr-only">
-          , {urgency}
+          {urgency ? `, ${urgency}` : ''}
           {status === 'active' ? ' (now)' : status === 'done' ? ' (done)' : ''}
         </span>
       </button>

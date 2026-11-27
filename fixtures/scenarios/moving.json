@@ -1,0 +1,69 @@
+{
+  "id": "moving",
+  "title": "Help moving into new Section 8 housing",
+  "proves": "Nothing fits near the person: code widens the search (the area, then the broader need) and records a possible service gap.",
+  "turns": [
+    {
+      "user": "I need help moving to my section 8 housing I just got",
+      "steps": [
+        [
+          {
+            "name": "update_case",
+            "args": {
+              "needs": [
+                {
+                  "code": "N-TRN-04",
+                  "urgency": "U-X"
+                }
+              ],
+              "stance_direction": "S-DIR-SEEK",
+              "stance_relationship": "S-REL-SELF"
+            }
+          },
+          {
+            "name": "search_v2",
+            "args": {
+              "needs": [
+                "N-TRN-04"
+              ],
+              "urgency": "U-X",
+              "query": "moving help"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "user": "98101",
+      "focus": "N-TRN-04",
+      "steps": [
+        [
+          {
+            "name": "find_place",
+            "args": {
+              "words": "98101"
+            }
+          },
+          {
+            "name": "search_v2",
+            "args": {
+              "needs": [
+                "N-TRN-04"
+              ],
+              "urgency": "U-X",
+              "query": "moving help"
+            }
+          }
+        ],
+        [
+          {
+            "name": "present_plan",
+            "args": {
+              "message": "I could not find movers near you. These may know who can help."
+            }
+          }
+        ]
+      ]
+    }
+  ]
+}
