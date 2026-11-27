@@ -173,7 +173,13 @@ async def test_the_agent_says_what_it_is_doing_as_custom_events_in_order():
     assert kinds[:2] == ["thinking", "place"]
     assert kinds.index("searching") < kinds.index("widening") < kinds.index("gap")
     assert [s for s in said if s["kind"] == "widening"][0]["text"].startswith("Nothing for help moving my things near 98101")
-    assert [s.get("broad") for s in said if s["kind"] == "widening"] == [None, "Transportation"]
+    # Both ways at once: the need near the person (broader, then general), the area farther out.
+    by_branch = {}
+    for s in said:
+        if s["kind"] == "widening":
+            by_branch.setdefault(s["branch"], []).append((s.get("broad"), s.get("scope")))
+    assert by_branch == {"need": [("Transportation", "place"), ("general help", "place")],
+                         "area": [(None, "nearby"), (None, "anywhere")]}
     # The status is not kept: no message and no state carries it.
     final = [e for e in events if e["type"] == "STATE_SNAPSHOT"][-1]["snapshot"]
     assert "agent_activity" not in json.dumps(final)

@@ -94,8 +94,8 @@ export function CarePlanProvider({ children }: { children: ReactNode }) {
   const calls = state.v2_calls;
   const hasMessages = messages.length > 0;
   const value = useMemo<CarePlanContext>(
-    () => ({ activity: running ? trail[trail.length - 1] ?? null : null, trail, messages, plan, calls: calls ?? [], ready: isReady, running, hasMessages, hold, act, send }),
-    [trail, messages, plan, calls, isReady, running, hasMessages, hold, act, send],
+    () => ({ sessionId: agent.threadId, activity: running ? trail[trail.length - 1] ?? null : null, trail, messages, plan, calls: calls ?? [], ready: isReady, running, hasMessages, hold, act, send }),
+    [agent.threadId, trail, messages, plan, calls, isReady, running, hasMessages, hold, act, send],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

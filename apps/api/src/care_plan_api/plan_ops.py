@@ -37,14 +37,20 @@ MAX_POOL = 60
 SHOW_MORE = 10
 
 
-def covers(response: SearchResponse, code: str, broad: str | None = None) -> bool:
-    """True when a hit is for the need: V2 matched it to the code, or, for a search widened to
-    the broader need, to that need or any need under it."""
+#: General help: a person to help them through it, and money for basic needs. Services
+#: like these take one-off requests that have no service of their own.
+GENERAL_NEEDS = ("N-ACC-02", "N-MON-01")
+
+
+def covers(response: SearchResponse, code: str, broad: str | tuple[str, ...] | None = None) -> bool:
+    """True when a hit is for the need: V2 matched it to the code, or, for a widened search,
+    to one of the needs it was widened to (or a need under one)."""
+    wider = (broad,) if isinstance(broad, str) else tuple(broad or ())
     for hit in response.hits:
         matched = hit.matched_needs or []
         if code in matched:
             return True
-        if broad and any(m == broad or m.startswith(f"{broad}-") for m in matched):
+        if any(m == w or m.startswith(f"{w}-") for w in wider for m in matched):
             return True
     return False
 

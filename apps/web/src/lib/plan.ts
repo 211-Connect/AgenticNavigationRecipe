@@ -55,7 +55,9 @@ export function listOf(need: PlanNeed | undefined, dismissed: string[] = []): Re
   if (!need) return [];
   const pool = new Map((need.candidates ?? []).map((c) => [c.id, c]));
   const gone = new Set(dismissed);
-  return (need.shown ?? []).flatMap((id) => (pool.has(id) && !gone.has(id) ? [pool.get(id)!] : []));
+  // The exact matches, then the nearby group a widened search added.
+  const ids = [...new Set([...(need.shown ?? []), ...(need.nearby ?? [])])];
+  return ids.flatMap((id) => (pool.has(id) && !gone.has(id) ? [pool.get(id)!] : []));
 }
 
 /** One service on a list, with every location it is offered at. */
@@ -69,6 +71,8 @@ export type ServiceGroup = {
   locations: Resource[];
   /** The person picked this location (not code, not the agent). */
   picked: boolean;
+  /** `nearby`: in the group of near, more general help a widened search added. */
+  section: 'exact' | 'nearby';
 };
 
 /**
@@ -91,7 +95,9 @@ export function groupsOf(need: PlanNeed | undefined, dismissed: string[] = []): 
     const pickedId = need.picked?.[key];
     const byDistance = all.filter((r) => r.distance_miles != null).sort((a, b) => a.distance_miles! - b.distance_miles!);
     const chosen = all.find((r) => r.id === pickedId) ?? byDistance[0] ?? resource;
-    groups.push({ key, rank: groups.length + 1, chosen, locations: [chosen, ...all.filter((r) => r.id !== chosen.id)], picked: Boolean(pickedId && chosen.id === pickedId) });
+    const nearby = new Set(need.nearby ?? []);
+    const section = all.some((r) => nearby.has(r.id)) && !all.some((r) => (need.shown ?? []).includes(r.id)) ? 'nearby' : 'exact';
+    groups.push({ key, rank: groups.length + 1, chosen, locations: [chosen, ...all.filter((r) => r.id !== chosen.id)], picked: Boolean(pickedId && chosen.id === pickedId), section });
   }
   return groups;
 }
@@ -126,7 +132,7 @@ export function suneLines(plan: CarePlan | undefined): string[] {
 }
 
 /** The plan as plain text, for sharing. `said`: the person's words, to open it with. */
-export function planAsText(plan: CarePlan | undefined, said: string[] = []): string {
+export function planAsText(plan: CarePlan | undefined, said: string[] = [], session?: string | null): string {
   const { own } = splitNeeds(plan);
   if (own.length === 0) return 'Care plan: nothing added yet.';
   const lines = ['Care plan', ''];
@@ -141,6 +147,7 @@ export function planAsText(plan: CarePlan | undefined, said: string[] = []): str
     for (const resource of resources) lines.push(...resourceLines(resource));
     lines.push('');
   }
+  if (session) lines.push(`To go on with a person, call 211 and give this session ID: ${session}`, '');
   lines.push('These are referrals, not eligibility decisions. Call first to confirm.');
   return lines.join('\n');
 }

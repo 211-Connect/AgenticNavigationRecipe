@@ -158,6 +158,7 @@ export interface Resource {
   directions_url?: string | null;
   distance_miles?: number | null;
   email?: string | null;
+  found_by?: ('area' | 'need') | null;
   id: string;
   location_name?: string | null;
   location_note?: string | null;
@@ -241,6 +242,8 @@ export interface PlanNeed {
   code: string;
   intent?: IntentEcho | null;
   label: string;
+  lead?: 'exact' | 'nearby';
+  nearby?: string[];
   needs_place?: boolean;
   origin?: 'model' | 'answer' | 'v2_inferred';
   picked?: {

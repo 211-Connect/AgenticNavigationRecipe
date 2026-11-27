@@ -1,7 +1,7 @@
 'use client';
 
 import { Check, ChevronLeft, ChevronRight, Code, Expand, ExternalLink, MapPin, MonitorSmartphone, Phone, Plus, Search, TriangleAlert, Users, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 
 import type { PlanNeed, SearchSignal } from '@care-plan/ui-types';
 
@@ -265,7 +265,9 @@ export function NeedResults({ need, more = false }: { need: PlanNeed; more?: boo
   // One "Show more" at the end; it goes once V2 has no more to give.
   const [askedAt, setAskedAt] = useState<number | null>(null);
   const exhausted = askedAt !== null && !running && shownCount <= askedAt;
-  const canMore = more && total != null && shownCount < Math.min(total, 60) && !exhausted;
+  // V2's next page only when the agent kept a full page: then more may fit. When it kept
+  // fewer, it already turned the rest down.
+  const canMore = more && total != null && shownCount >= PAGE && shownCount < Math.min(total, 60) && !exhausted;
   const [page, setPage] = useState(0);
   const [sort, setSort] = useState<Sort>('best');
   const [inPerson, setInPerson] = useState(false);
@@ -283,7 +285,12 @@ export function NeedResults({ need, more = false }: { need: PlanNeed; more?: boo
   const close = groups.filter((g) => far(g) <= NEAR_MILES).length;
   const canNear = close > 0 && close < groups.length;
   const kept = groups.filter((g) => (!inPerson || !g.chosen.virtual) && (!near || far(g) <= NEAR_MILES));
-  const shown = sort === 'near' ? [...kept].sort((a, b) => far(a) - far(b) || a.rank - b.rank) : kept;
+  const sorted = sort === 'near' ? [...kept].sort((a, b) => far(a) - far(b) || a.rank - b.rank) : kept;
+  // After a widened search, two groups, in the order the agent judged: the right kind of
+  // help (wherever it is) and near, more general help that can help or connect them.
+  const grouped = sorted.some((g) => g.section === 'nearby');
+  const order: ('exact' | 'nearby')[] = need.lead === 'nearby' ? ['nearby', 'exact'] : ['exact', 'nearby'];
+  const shown = grouped ? order.flatMap((s) => sorted.filter((g) => g.section === s)) : sorted;
   // Ten at a time. The numbers stay the list's, as on the map.
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const loadingPage = page >= pages && running;
@@ -326,8 +333,16 @@ export function NeedResults({ need, more = false }: { need: PlanNeed; more?: boo
       )}
       <ol className="flex flex-col gap-2" aria-label={`Services for ${need.label}`}>
         {/* Keyed by service, not location: picking another location does not remount the row. */}
-        {pageRows.map((group) => (
-          <ResultRow key={group.key} group={group} need={need} needs={plan?.needs ?? []} isNew={fresh.has(group.key)} />
+        {pageRows.map((group, i) => (
+          <Fragment key={group.key}>
+            {grouped && (i === 0 || pageRows[i - 1].section !== group.section) && (
+              <li aria-hidden="true" data-testid={`group-${group.section}`} className="flex items-center gap-1.5 px-1 pt-2 text-xs font-medium text-muted-foreground first:pt-0">
+                {group.section === 'nearby' ? <MapPin className="size-3.5" aria-hidden="true" /> : <Check className="size-3.5" aria-hidden="true" />}
+                {group.section === 'nearby' ? 'Close by: may help, or connect you with someone who can' : 'The help you asked for, if you can travel or call'}
+              </li>
+            )}
+            <ResultRow group={group} need={need} needs={plan?.needs ?? []} isNew={fresh.has(group.key)} />
+          </Fragment>
         ))}
         {loadingPage && [0, 1, 2].map((i) => (
           <li key={i} aria-hidden="true" className="glass-tile flex h-14 items-center gap-3 rounded-xl px-3">
@@ -342,7 +357,7 @@ export function NeedResults({ need, more = false }: { need: PlanNeed; more?: boo
             <ChevronLeft className="size-4" aria-hidden="true" />
           </Button>
           <span className="min-w-28 text-center text-muted-foreground tabular-nums" data-testid="pager-range">
-            {from}–{to}{total != null ? ` of ${total}` : ''}
+            {from}–{to} of {shown.length}
           </span>
           <Button
             variant="ghost"
@@ -379,6 +394,8 @@ export function SearchLine({ need, count }: { need: PlanNeed; count?: number }) 
   const [api, setApi] = useState(false);
   const facts = searchOf(need, plan, calls);
   const signal = signalOf(plan, need.code);
+  const added = new Set((need.resources ?? []).map((r) => r.id));
+  const kept = groupsOf(need, plan?.dismissed ?? []).filter((g) => !g.locations.some((l) => added.has(l.id))).length;
   if (!facts.query && !facts.url) return null;
   return (
     <div className="flex flex-col gap-1.5">
@@ -386,6 +403,16 @@ export function SearchLine({ need, count }: { need: PlanNeed; count?: number }) 
         <Search className="size-3.5 shrink-0" aria-hidden="true" />
         {facts.query && <span className="font-medium text-foreground" data-testid="results-query">{facts.query}</span>}
         <span className="before:mr-2 before:content-['·']" title={`Urgency ${facts.urgency}`}>{facts.urgencyLabel}</span>
+        {facts.total != null && (
+          <span
+            className="tabular-nums before:mr-2 before:content-['·']"
+            title="What the agent kept as possibly relevant, of what V2 returned"
+            data-testid="results-count"
+          >
+            {signal?.kind === 'service_gap' ? `${kept} that may refer you on` : `${kept} relevant`}
+            {facts.total > kept ? ` · from ${facts.total} results` : ''}
+          </span>
+        )}
         {signal?.kind === 'widened' && (
           <span
             className="inline-flex items-center gap-1 text-brand before:mr-1 before:text-muted-foreground before:content-['·']"

@@ -58,6 +58,19 @@ class PresentArgs(BaseModel):
         "and leave out the ones that no longer do. Leave out to list the newest results first. "
         "An empty list keeps the list as it is.",
     )
+    nearby_ids: list[str] | None = Field(
+        default=None,
+        description="After a widened search: services near the person that are not an exact "
+        "match for the need but may help or connect them with someone who can (general help, "
+        "a broader need). Ids from the results, best first. service_ids then holds the exact "
+        "matches, even far ones.",
+    )
+    lead: Literal["exact", "nearby"] = Field(
+        default="exact",
+        description="Which group the person sees first, from the kind of help: nearby when it "
+        "has to be close (in-home or daily help, someone with no way to travel), exact when a "
+        "call or one trip is fine.",
+    )
     fit: Literal["good", "some", "none"] = Field(
         default="good",
         description="How well the services you list meet the active need, judged honestly from "

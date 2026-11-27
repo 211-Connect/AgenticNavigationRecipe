@@ -2,8 +2,9 @@
 
 import { ArrowLeft, ArrowRight, Check, Expand, Loader2, MapPin, Search, TriangleAlert } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
+import { Handoff211 } from '@/components/handoff';
 import { NeedResults, SearchLine, signalOf } from '@/components/results-list';
 import { Questions, useQuestions } from '@/components/story';
 import { Button } from '@/components/ui/button';
@@ -24,7 +25,11 @@ const CarePlanMap = dynamic(() => import('@/components/map/care-plan-map').then(
 function doneText(step: Activity): string {
   if (step.kind === 'place') return step.text.replace(/^Looking up (.*)…$/, 'Looked up $1');
   if (step.kind === 'searching') return step.text.replace(/^Searching for/, 'Searched for');
-  if (step.kind === 'widening') return step.broad ? `Tried ${step.broad}` : 'Searched anywhere';
+  if (step.kind === 'widening') {
+    if (step.scope === 'anywhere') return 'Searched farther away';
+    if (step.scope === 'nearby') return 'Searched within 10 mi';
+    return `Tried ${step.broad} nearby`;
+  }
   if (step.kind === 'gap') return 'Nothing fits';
   if (step.kind === 'reassessed') return step.text.replace(/^Changed my read: /, 'Changed: ');
   return step.text;
@@ -90,6 +95,8 @@ function Ghosts() {
  */
 export function Stage() {
   const { plan, messages, running, act, activity, trail = [] } = useCarePlan();
+  // Once a search had to widen (or found nothing), 211 is offered: once a need, until closed.
+  const [closed211, setClosed211] = useState<string[]>([]);
   const { viewed, view } = useView();
   const questions = useQuestions();
   const own = needsInOrder(splitNeeds(plan).own, plan?.danger ?? false);
@@ -130,7 +137,7 @@ export function Stage() {
   const lastUrl = need?.v2_url ?? '';
   const signal = need ? signalOf(plan, need.code) : undefined;
   const wentWide = Boolean(plan?.place && lastUrl && !/[?&](region|coords)=/.test(lastUrl));
-  const scope: 'place' | 'anywhere' = live ? (live.scope ?? 'place') : wentWide ? 'anywhere' : 'place';
+  const scope: 'place' | 'anywhere' = live ? (live.scope === 'place' ? 'place' : 'anywhere') : wentWide ? 'anywhere' : 'place';
   const broadNow = live
     ? live.broad ?? null
     : signal?.kind === 'widened' && (signal.steps ?? []).some((x) => x.startsWith('need:'))
@@ -185,6 +192,7 @@ export function Stage() {
               </span>
             </p>
           )}
+
           {showMap && (
             <section aria-label="Map" data-testid="map-pane" className="glass h-60 overflow-hidden rounded-2xl md:h-80">
               <CarePlanMap needCode={need?.code} scope={scope} broad={broadNow} />
@@ -202,6 +210,9 @@ export function Stage() {
           )}
         </div>
       )}
+
+      {need && isActive && !running && ['widened', 'service_gap'].includes(signalOf(plan, need.code)?.kind ?? '') &&
+        !closed211.includes(need.code) && <Handoff211 onClose={() => setClosed211((c) => [...c, need.code])} />}
 
       {need && !isActive && active && !queued && (
         <Button variant="outline" className="self-start" onClick={() => view(null)}>

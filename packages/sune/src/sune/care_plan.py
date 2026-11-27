@@ -87,6 +87,9 @@ class Resource(BaseModel):
     #: The sent need codes this service covers, from the hit's `matched_needs`.
     matched_needs: list[str] = Field(default_factory=list)
     distance_miles: float | None = None
+    #: How a widened search found it: `area` (the same need, farther out) or `need` (a
+    #: broader or general need, near the person). None for the first search.
+    found_by: Literal["area", "need"] | None = None
     #: Opens Google Maps directions. Built by the agent; it never goes back through it.
     directions_url: str | None = None
 
@@ -108,6 +111,13 @@ class PlanNeed(BaseModel):
     #: The person's list for this need: candidate ids, best first. The agent edits it with
     #: present_plan; the page draws it in place, so a service is never shown twice.
     shown: list[str] = Field(default_factory=list)
+    #: After a widened search: services near the person that are not an exact match but may
+    #: help or refer them on, shown as their own group. `shown` then holds the exact matches,
+    #: wherever they are.
+    nearby: list[str] = Field(default_factory=list)
+    #: Which group leads, judged by the agent from the kind of help: `nearby` when it must be
+    #: close (in-home, daily), `exact` when travel or a call is fine.
+    lead: Literal["exact", "nearby"] = "exact"
     #: The location the person picked for a service offered at several: service_key -> id.
     picked: dict[str, str] = Field(default_factory=dict)
     #: Resources the person added from a card.

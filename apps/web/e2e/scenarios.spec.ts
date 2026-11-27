@@ -163,19 +163,13 @@ test('a need that waits is a tap away: it becomes the one worked now', async ({ 
   await expect(page.getByTestId('result')).toHaveCount(4);
 });
 
-test('the list pages, and a page past what is loaded is V2\'s next page', async ({ page }) => {
+test('the count is what the agent kept, and paging shows only when there is more to see', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'The veteran' }).click();
   await expect(page.getByTestId('result')).toHaveCount(4);
-  await expect(page.getByTestId('pager-range')).toHaveText('1–4 of 5');
-  const ids = await page.getByTestId('result').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-resource-id')));
-  await page.getByTestId('pager-next').click();
-  // Only 8 in all: they fit one page of 10.
-  await expect(page.getByTestId('result')).toHaveCount(7);
-  await expect(page.getByTestId('pager-range')).toHaveText('1–7 of 8');
-  // Nothing already there moved.
-  const after = await page.getByTestId('result').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-resource-id')));
-  expect(after.slice(0, 4)).toEqual(ids);
+  // The agent kept 4 of the 5 V2 returned.
+  await expect(page.getByTestId('results-count')).toHaveText('4 relevant · from 5 results');
+  await expect(page.getByTestId('pager')).toHaveCount(0);
 });
 
 test('the plan shares by email, text or PDF, and a second add says so with Undo', async ({ page }) => {
@@ -212,10 +206,19 @@ test('nothing near the person, even searching wider, is flagged as a possible se
   // person, the two widenings, and the gap.
   const trail = page.getByTestId('agent-trail').locator('li');
   await expect.poll(() => trail.evaluateAll((items) => items.map((i) => i.getAttribute('data-kind')))).toEqual(
-    ['place', 'searching', 'widening', 'widening', 'gap'],
+    ['place', 'searching', 'widening', 'widening', 'widening', 'widening', 'gap'],
   );
-  await expect(page.getByTestId('agent-trail')).toContainText('Searched anywhere');
-  await expect(page.getByTestId('agent-trail')).toContainText('Tried Transportation');
+  // Both ways at once: the need near the person, and the same need farther out.
+  const said = page.getByTestId('agent-trail');
+  for (const step of ['Tried Transportation nearby', 'Tried general help nearby', 'Searched within 10 mi', 'Searched farther away']) {
+    await expect(said).toContainText(step);
+  }
+  // The last resort: a person at 211, with the session id to hand over.
+  const handoff = page.getByTestId('handoff-211');
+  await expect(handoff.getByTestId('call-211')).toHaveAttribute('href', 'tel:211');
+  await expect(handoff.getByTestId('session-id')).toContainText(/[0-9A-Z]{4}-[0-9A-Z]{4}/);
+  // Nothing fits, so what is listed is not called relevant.
+  await expect(page.getByTestId('results-count')).toContainText('that may refer you on');
   await expect(page.getByTestId('result').first()).toBeVisible(); // what came back, to refer on
   const plan = await openPlan(page);
   const signal = plan.getByTestId('plan-signals').locator('[data-kind="service_gap"]');

@@ -51,6 +51,11 @@ back on your next turn. You can still search with what you have.
 need, then call present_plan with fit: good (they help with it), some (a few might, or could \
 refer the person on), none (none help with this need). Be honest: a disaster fund is not \
 help moving. With none, code widens the search once and gives you new results to judge. \
+When a search was widened, it went two ways at once: the same need farther away \
+(found=area), and broader or general help near the person (found=nearby need, found=need). \
+Put the right kind of help in service_ids, near ones that could help or connect the person \
+in nearby_ids, and set lead from the kind of help: nearby when it must be close (in-home, \
+daily, no way to travel), exact when a call or one trip is fine. \
 The page keeps one list per need, and service_ids edits it: the services that fit what the person said, best first, by id from \
 the search results. It replaces the list, so keep the ones that still fit and drop the ones \
 that no longer do; a service is never listed twice. Leave service_ids out to list the \

@@ -654,6 +654,10 @@ def moving_fixtures(fixtures):
                                             "region": "zip:98119", "limit": "10"}, []),
         _answer(fixtures, "t_moving_anywhere", {"query": "movers", "needs": "N-TRN-04", "clarify": "never",
                                                  "limit": "10"}, []),
+        _answer(fixtures, "t_moving_broad", {"needs": "N-TRN", "clarify": "never", "region": "zip:98119",
+                                             "limit": "10"}, []),
+        _answer(fixtures, "t_moving_general", {"needs": "N-ACC-02,N-MON-01", "clarify": "never",
+                                               "region": "zip:98119", "limit": "10"}, []),
         _answer(fixtures, "t_moving_check", {"query": MOVING, "clarify": "never", "limit": "1"}, []),
     ])
     fixtures.update(added)
@@ -663,33 +667,42 @@ def moving_fixtures(fixtures):
 
 
 async def test_a_search_that_finds_nothing_is_widened_in_code_and_recorded(moving_fixtures):
-    # Nothing near 98119; anywhere, the service is there.
-    moving_fixtures["t_moving_anywhere"]["body"]["search"]["hits"]["hits"][0]["matched_needs"] = ["N-TRN-04"]
+    # Nothing near 98119; farther out, a mover is there (a service the first search did not have).
+    far = moving_fixtures["t_moving_anywhere"]["body"]["search"]["hits"]["hits"][0]
+    far["matched_needs"] = ["N-TRN-04"]
+    far["_id"] = far["_source"]["id"] = "far-mover"
     s = Session(model=script(MOVING, [MOVING_CASE, MOVING_SEARCH], [call("present_plan", message="Here is help.")]))
     await s.say(MOVING, care_plan=SEATTLE)
-    searches = [params(c["url"]) for c in s.calls("search")]
-    assert [p.get("region") for p in searches] == ["zip:98119", None]
+    searches = [(p["needs"], p.get("region")) for p in map(params, (c["url"] for c in s.calls("search")))]
+    # The first search, then both ways at once, each one boundary at a time: the need near the
+    # person (broader, then general), and the same need farther out.
+    assert searches[0] == ("N-TRN-04", "zip:98119")
+    assert sorted(searches[1:]) == sorted([("N-TRN", "zip:98119"), ("N-ACC-02,N-MON-01", "zip:98119"), ("N-TRN-04", None)])
     (signal,) = s.plan.signals
     assert (signal.kind, signal.need_code, signal.place) == ("widened", "N-TRN-04", "98119 — Seattle, WA")
-    assert signal.steps == ["area: 98119 — Seattle, WA → anywhere"]
+    assert "area: 98119 — Seattle, WA → anywhere" in signal.steps
+    # What the wider area found is marked: the right kind of help, farther away.
+    need = s.plan.need("N-TRN-04")
+    assert {c.found_by for c in need.candidates} >= {"area"}
     assert any(n.text.startswith("Found by widening: ") for n in s.plan.case_notes)
-    # The list is the wider search's.
-    assert s.plan.need("N-TRN-04").v2_url == s.calls("search")[-1]["url"]
+    # The need keeps its own search; what the wider ones found joins its pool, marked.
+    assert s.plan.need("N-TRN-04").v2_url == s.calls("search")[0]["url"]
+    assert "far-mover" in {c.id for c in s.plan.need("N-TRN-04").candidates}
 
 
 async def test_nothing_even_after_widening_is_a_possible_service_gap(moving_fixtures):
     s = Session(model=script(MOVING, [MOVING_CASE, MOVING_SEARCH], [call("present_plan", message="Here is help.")]))
     await s.say(MOVING, care_plan=SEATTLE)
-    # The area, then the broader need with no words: three searches in all, by code.
-    searches = [params(c["url"]) for c in s.calls("search")]
-    assert [(p["needs"], p.get("region"), p.get("query")) for p in searches] == [
-        ("N-TRN-04", "zip:98119", "movers"),
-        ("N-TRN-04", None, "movers"),
-        ("N-TRN", None, None),
-    ]
+    # Both ways, each to its end: the broader need and general help near the person (no
+    # words), and the same need anywhere.
+    searches = [(p["needs"], p.get("region"), p.get("query")) for p in map(params, (c["url"] for c in s.calls("search")))]
+    assert searches[0] == ("N-TRN-04", "zip:98119", "movers")
+    assert sorted(searches[1:], key=str) == sorted([
+        ("N-TRN", "zip:98119", None), ("N-ACC-02,N-MON-01", "zip:98119", None), ("N-TRN-04", None, "movers")], key=str)
     (signal,) = s.plan.signals
     assert signal.kind == "service_gap"
-    assert signal.steps == ["area: 98119 — Seattle, WA → anywhere", "need: Help Moving My Things → Transportation"]
+    assert signal.steps == ["need: Help Moving My Things → Transportation", "need: Help Moving My Things → general help",
+                            "area: 98119 — Seattle, WA → anywhere"]
     note = next(n.text for n in s.plan.case_notes if n.text.startswith("Possible service gap"))
     assert "98119" in note
     # What came back first is still listed, as a place that may refer them on.
@@ -708,9 +721,9 @@ async def test_when_the_model_finds_none_that_help_code_widens_once_and_it_judge
                              [call("present_plan", message="These may help.", fit="some")]))
     await s.say(MOVING, care_plan=SEATTLE)
     searches = [params(c["url"]) for c in s.calls("search")]
-    # The search near the person, then code's two wider ones: the area, then the broader need.
-    assert [(p["needs"], p.get("region")) for p in searches] == [
-        ("N-TRN-04", "zip:98119"), ("N-TRN-04", None), ("N-TRN", None)]
+    # The search near the person, then code's wider ones, both ways at once.
+    pairs = [(p["needs"], p.get("region")) for p in searches]
+    assert pairs[0] == ("N-TRN-04", "zip:98119") and len(pairs) > 1
     (signal,) = s.plan.signals
     assert (signal.kind, signal.judged_by) == ("widened", "agent")
     assert s.replies()[-1] == "These may help."
@@ -725,9 +738,10 @@ async def test_none_that_help_even_after_widening_is_a_service_gap_the_agent_jud
     await s.say(MOVING, care_plan=SEATTLE)
     (signal,) = s.plan.signals
     assert (signal.kind, signal.judged_by) == ("service_gap", "agent")
-    assert signal.steps == ["area: 98119 — Seattle, WA → anywhere", "need: Help Moving My Things → Transportation"]
-    # Widened once only: no fourth search.
-    assert len(s.calls("search")) == 3
+    assert signal.steps == ["need: Help Moving My Things → Transportation", "need: Help Moving My Things → general help",
+                            "area: 98119 — Seattle, WA → anywhere"]
+    # Widened once only: the first search and the three wider ones.
+    assert len(s.calls("search")) == 4
 
 
 async def test_a_wrong_first_reading_is_corrected_not_kept_beside_the_right_one(moving_fixtures):
@@ -770,3 +784,22 @@ def test_next_need_goes_past_a_need_that_already_has_a_service_in_the_plan():
     plan.need("N-MON-02").resources = [Resource(id="r2", name="Money help")]
     plan = advance(plan)
     assert plan.focus is None and {n.status for n in plan.needs} == {"done"}
+
+
+
+async def test_the_agent_presents_the_exact_match_and_the_nearby_help_as_two_groups(moving_fixtures):
+    for hit in moving_fixtures["t_moving_zip"]["body"]["search"]["hits"]["hits"]:
+        hit["matched_needs"] = ["N-TRN-04"]
+    first = [h["_id"] for h in moving_fixtures["t_moving_zip"]["body"]["search"]["hits"]["hits"]]
+    s = Session(model=script(MOVING, [MOVING_CASE, MOVING_SEARCH], [call(
+        "present_plan", message="If you need something close, call the first one.",
+        service_ids=first[:1], nearby_ids=first[1:3], lead="nearby")]))
+    await s.say(MOVING, care_plan=SEATTLE)
+    need = s.plan.need("N-TRN-04")
+    assert (need.shown, need.nearby, need.lead) == (first[:1], first[1:3], "nearby")
+    # An id that is not in the pool never reaches either group.
+    s2 = Session(model=script(MOVING, [MOVING_CASE, MOVING_SEARCH], [call(
+        "present_plan", message="Here.", service_ids=first[:1], nearby_ids=["made-up"], lead="nearby")]))
+    await s2.say(MOVING, care_plan=SEATTLE)
+    need = s2.plan.need("N-TRN-04")
+    assert (need.nearby, need.lead) == ([], "exact")

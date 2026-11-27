@@ -493,6 +493,22 @@
           "title": "Label",
           "type": "string"
         },
+        "lead": {
+          "default": "exact",
+          "enum": [
+            "exact",
+            "nearby"
+          ],
+          "title": "Lead",
+          "type": "string"
+        },
+        "nearby": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Nearby",
+          "type": "array"
+        },
         "needs_place": {
           "default": false,
           "title": "Needs Place",
@@ -837,6 +853,22 @@
           ],
           "default": null,
           "title": "Email"
+        },
+        "found_by": {
+          "anyOf": [
+            {
+              "enum": [
+                "area",
+                "need"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Found By"
         },
         "id": {
           "title": "Id",

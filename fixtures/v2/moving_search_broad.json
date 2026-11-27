@@ -1,10 +1,11 @@
 {
   "_meta": {
-    "note": "The broader need, Transportation, with no words: nothing under N-TRN either."
+    "note": "The broader need, Transportation, near 98101, no words: nothing under N-TRN."
   },
   "request": {
     "needs": "N-TRN",
     "clarify": "never",
+    "region": "zip:98101",
     "limit": "10"
   },
   "status": 200,

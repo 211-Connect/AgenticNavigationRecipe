@@ -12,6 +12,7 @@ import { useCarePlan } from '@/lib/use-care-plan';
 import { cn } from '@/lib/utils';
 import { printPlan } from '@/lib/print-plan';
 import { linesOf } from '@/lib/story';
+import { shortSession } from '@/components/handoff';
 
 /** V2's intent echo: who set the value, and whether V2 uses it or would ask about it. */
 function Echo({ echo, what }: { echo?: IntentEcho | null; what: string }) {
@@ -48,14 +49,15 @@ const STATUS: Record<string, string> = { active: 'Now', waiting: 'Up next', done
  * V2 does not read them yet, so they are marked coming soon.
  */
 export function CarePlanCard() {
-  const { plan, act, running, messages } = useCarePlan();
+  const { plan, act, running, messages, sessionId } = useCarePlan();
+  const session = shortSession(sessionId);
   const said = linesOf(messages).filter((l) => l.role === 'user').map((l) => l.text);
   const [copied, setCopied] = useState(false);
   const { own, guessed } = splitNeeds(plan);
   const notes = plan?.case_notes ?? [];
 
   const copy = async () => {
-    await navigator.clipboard.writeText(planAsText(plan, said));
+    await navigator.clipboard.writeText(planAsText(plan, said, session));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -74,7 +76,7 @@ export function CarePlanCard() {
           to print or save as a PDF. Nothing is sent from here. */}
       <div role="group" aria-label="Share the plan" className="flex flex-wrap gap-1.5" data-testid="plan-share">
         <a
-          href={`mailto:?subject=${encodeURIComponent('Care plan')}&body=${encodeURIComponent(planAsText(plan, said))}`}
+          href={`mailto:?subject=${encodeURIComponent('Care plan')}&body=${encodeURIComponent(planAsText(plan, said, session))}`}
           aria-disabled={added === 0}
           className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), added === 0 && 'pointer-events-none opacity-50')}
         >
@@ -82,7 +84,7 @@ export function CarePlanCard() {
           Email
         </a>
         <a
-          href={`sms:?&body=${encodeURIComponent(planAsText(plan, said))}`}
+          href={`sms:?&body=${encodeURIComponent(planAsText(plan, said, session))}`}
           aria-disabled={added === 0}
           className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), added === 0 && 'pointer-events-none opacity-50')}
         >
