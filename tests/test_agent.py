@@ -6,7 +6,6 @@ import json
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
-
 from care_plan_api.graph import FALLBACK_MESSAGE, SEARCH_LIMIT, STEP_LIMIT
 from care_plan_api.models import CANNED_ACK
 from care_plan_api.plan_ops import sune_map
@@ -348,6 +347,28 @@ async def test_no_closing_while_a_need_still_has_nothing():
     await s.act(type="add", resource_id=rent.shown[0], need_code="N-HOU-02")
     # Jobs waits with nothing added: an add is code only, no model call.
     assert s.model.steps == steps
+
+
+async def test_yes_i_am_in_danger_searches_with_u0_and_shows_v2s_hotlines_in_code():
+    # Seen live (LangSmith, 2026-11-27, 4 of 5 runs): after the U-0 tap the model presented the
+    # same list without a search, so no U-0 search ran and V2's hotline card never came.
+    turns = [dict(t) for t in SCENARIOS["unsafe"]["turns"]]
+    turns[1] = {"taps": ["U-0"], "steps": [[call("present_plan", message="These people can help tonight.")]]}
+    s = Session(CountingModel({"unsafe": {"turns": turns}}))
+    await s.say(user_text("unsafe"))
+    asked = (await s.state())["triage_question"]["id"]
+    await s.tap_emergency("U-0")
+    danger = [c for c in s.calls("search") if params(c["url"]).get("urgency") == "U-0"]
+    assert danger and params(danger[0]["url"])["needs"] == "N-SAF-01"
+    (card,) = [c["args"] for c in s.tool_calls("show_emergency")]
+    assert card["replaces"] == asked and card["hotlines"]
+    # The need says what the person said: the header reads "Immediate danger".
+    assert s.plan.need("N-SAF-01").urgency == "U-0"
+
+
+async def test_the_hotline_card_is_drawn_once_when_the_agent_searches_too():
+    s = await play("unsafe")  # its tap turn searches with U-0 itself
+    assert len(s.tool_calls("show_emergency")) == 1
 
 
 async def test_a_new_need_said_later_becomes_the_active_one():

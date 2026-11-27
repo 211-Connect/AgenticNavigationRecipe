@@ -274,6 +274,21 @@ def _text(message: AnyMessage) -> str:
     return " ".join(p.get("text", "") for p in content if isinstance(p, dict))
 
 
+def _hotline_card(check: SafetyCheckArgs, triaged: dict[str, Any] | None) -> ShowEmergencyArgs:
+    """V2's hotline-only answer to a U-0 search. It closes the safety check triage drew."""
+    return ShowEmergencyArgs(stem=check.stem, hotlines=check.hotlines, placement=check.placement,
+                             v2_url=check.v2_url, replaces=triaged["id"] if triaged else None)
+
+
+def _where(plan: CarePlan) -> dict[str, Any]:
+    """The search's place: the Region when one is set, else the point."""
+    if plan.place and plan.place.region:
+        return {"region": tuple(plan.place.region)}
+    if plan.place and plan.place.coords:
+        return {"coords": plan.place.coords}
+    return {}
+
+
 def _safety_check(question: Question, url: str | None) -> SafetyCheckArgs:
     """V2's emergency question as the safety-check card: V2's words, V2's numbers."""
     return SafetyCheckArgs(
@@ -702,6 +717,38 @@ def build_graph(
         attach_details(plan, details)
         return V2Call(url=v2.resources_url(), purpose="resource_details", total=len(details), turn=turn)
 
+    async def _danger_search(plan: CarePlan, words: str, triaged: dict[str, Any] | None,
+                             calls: list[dict[str, Any]], turn: int, config: RunnableConfig) -> list[AnyMessage]:
+        """"Yes, I am in danger": code searches with urgency U-0 at once, not the model. The
+        safety need (when one is recorded) is searched again, its list refreshed and its urgency
+        set to U-0; with none, the person's own words. V2's hotline-only answer becomes the card
+        that closes the safety check. The agent still runs after it, to say a few words."""
+        need = next((n for n in plan.needs if n.code.startswith("N-SAF") and n.origin != "v2_inferred"), None)
+        if need is not None:
+            need.urgency = "U-0"  # type: ignore[assignment]
+        params = SearchParams(
+            query=(need.query if need else None) or words[:MAX_QUERY_CHARS] or None,
+            needs=(need.code,) if need else (), urgency="U-0", clarify="never",
+            limit=settings.result_limit, **_where(plan),
+        )
+        try:
+            result = await v2.search(params)
+        except V2Error as error:
+            calls.append(V2Call(url=error.url, purpose="search", status=error.status, urgency="U-0",
+                                needs=list(params.needs), query=params.query, turn=turn).model_dump())
+            return []
+        response = result.response
+        calls.append(V2Call(url=result.url, purpose="search", urgency="U-0", needs=list(params.needs),
+                            query=params.query, total=total_of(response), weak_match=response.weak_match,
+                            turn=turn).model_dump())
+        if need is not None:
+            file_results(plan, [need.code], response, result.url, params.query)
+        question = emergency_question_of(response)
+        check = _safety_check(question, result.url) if question else None
+        if check is None or check.options:
+            return []  # no hotline-only answer: the numbers on the safety check stay on screen
+        return await _draw(SHOW_EMERGENCY, _hotline_card(check, triaged).model_dump(), config)
+
     async def _show_more(plan: CarePlan, need: PlanNeed, calls: list[dict[str, Any]], turn: int) -> None:
         """The next page of the need's last search, same parameters: what is new joins the end
         of its list, so nothing already there moves."""
@@ -726,10 +773,12 @@ def build_graph(
 
     # ---- route: what arrived ----
 
-    async def route(state: AgentState) -> dict[str, Any]:
+    async def route(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         plan = refocus(plan_of(state))
         trigger: str | None = None
         v2_calls = list(state.get("v2_calls") or [])
+        drawn: list[AnyMessage] = []
+        hotline_turn = state.get("hotline_turn", -1)
         for raw in state.get("actions") or []:
             action = Action.model_validate(raw)
             if action.type == "next_need":
@@ -782,6 +831,12 @@ def build_graph(
                     continue  # nothing new to search on
                 if value == "U-0":
                     plan.danger = True  # every later search sends urgency=U-0
+                    humans = _humans(state)
+                    hotlines = await _danger_search(plan, _text(humans[-1]) if humans else "", triaged,
+                                                    v2_calls, state.get("turn", 0), config)
+                    drawn += hotlines
+                    if hotlines:
+                        hotline_turn = state.get("turn", 0)
                 else:
                     for need in plan.needs:
                         if need.urgency == "U-X":
@@ -817,6 +872,8 @@ def build_graph(
             "answers": answers,
             "tap_values": tap_values,
             "trigger": trigger,
+            "hotline_turn": hotline_turn,
+            "messages": drawn,
             "safety_answered": safety_answered,
             # A new run of the loop starts clean.
             "scratch": [],
@@ -965,7 +1022,9 @@ def build_graph(
             lines.append("The person chose to search without a place: search the active need now.")
         if plan.danger:
             lines.append("The person is in danger right now. Code sends urgency U-0 on every "
-                         "search and shows the hotlines. Search for safety help.")
+                         "search and shows the hotlines; on their tap it already searched the safety "
+                         "need with U-0 and refreshed its list. Present it, unless a search would "
+                         "find something it lacks.")
         found = [
             f"{c.id}: {c.name} (covers {', '.join(c.matched_needs) or 'search words'})"
             for n in plan.needs for c in n.candidates
@@ -1242,11 +1301,7 @@ def build_graph(
 
         # 2. Searches, in parallel. One need at a time: every search is for the active need.
         jobs: list[tuple[dict[str, Any], list[str], SearchParams]] = []
-        where: dict[str, Any] = {}
-        if plan.place and plan.place.region:
-            where["region"] = tuple(plan.place.region)
-        elif plan.place and plan.place.coords:
-            where["coords"] = plan.place.coords
+        where = _where(plan)
         ask_for_place = False
         for call in named(SEARCH):
             if searches >= SEARCH_LIMIT:
@@ -1362,11 +1417,7 @@ def build_graph(
                 continue
             payload = _safety_check(question, result.url)
             if plan.danger and not payload.options and hotline_turn != turn:
-                # U-0 was sent: V2's hotline-only answer. It closes the question triage drew.
-                card = ShowEmergencyArgs(stem=payload.stem, hotlines=payload.hotlines,
-                                         placement=payload.placement, v2_url=result.url,
-                                         replaces=triaged["id"] if triaged else None)
-                page += await _draw(SHOW_EMERGENCY, card.model_dump(), config)
+                page += await _draw(SHOW_EMERGENCY, _hotline_card(payload, triaged).model_dump(), config)
                 hotline_turn = turn
             elif not plan.danger and payload.options and triaged is None and not state.get("safety_answered"):
                 page += await _draw(ASK_EMERGENCY, payload.model_dump(), config)

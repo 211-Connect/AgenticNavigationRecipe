@@ -150,9 +150,12 @@ lines, rent and utility programs) needs no place.
    `immediate_danger`.
 6. **Follow-ups are asked once.** Code drops a follow-up that asks where the person is (the
    place card does that) or repeats a question already asked.
-7. **Emergency answers are code.** "Yes, I am in danger" sets `danger`: every later search
-   sends `urgency=U-0`, and V2's hotline card closes the question (its `replaces` field).
-   "No, I am safe…" sets the urgency of needs that had none. A skip costs no model call.
+7. **Emergency answers are code.** "Yes, I am in danger" sets `danger`, and code searches at
+   once with `urgency=U-0`, not the model: the safety need (its list refreshed, its urgency set
+   to U-0, so it reads "Immediate danger"), or the person's own words when none is recorded.
+   V2's hotline card closes the question (its `replaces` field), drawn once. Every later search
+   sends `urgency=U-0` too. "No, I am safe…" sets the urgency of needs that had none. A skip
+   costs no model call.
 
 There are no interrupts: every question is a card that stays on the page, and its answer
 is the next run's input.
