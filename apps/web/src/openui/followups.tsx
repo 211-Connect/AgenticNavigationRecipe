@@ -141,7 +141,6 @@ function FollowUpsView({ questions }: { questions: QuestionData[] }) {
   const keys = questions.map((_, i) => drawn[i]?.id ?? `${callId}-${i}`);
   hold.group(callId, keys, questions.some((q) => q.multi));
   const statuses = keys.map((key) => hold.status(key));
-  const anyHeld = statuses.includes('held');
   // A question answered in the person's own words: what they typed, shown as its answer.
   const [typed, setTyped] = useState<Record<number, string>>({});
   // What was just answered, said for a moment where the question was.
@@ -153,6 +152,18 @@ function FollowUpsView({ questions }: { questions: QuestionData[] }) {
   // One answer per question: a tap answers it. A question that takes several waits for Submit.
   const done = (i: number) => typed[i] != null || statuses[i] === 'sent' || (!questions[i].multi && statuses[i] === 'held');
 
+  // Several questions go together: an answer waits until every question has one, or until the
+  // person presses Send. One question goes at once. Typed answers wait with the taps, then go as
+  // the person's words.
+  const several = questions.length > 1;
+  const answered = (i: number, now = typed) => now[i] != null || hold.picked(keys[i]).length > 0;
+  const finish = (now = typed) => {
+    hold.release(callId);
+    const words = questions.map((_, i) => now[i]).filter(Boolean);
+    if (words.length) hold.say(words.join('. '));
+  };
+  const goesNow = (i: number, now = typed) => !several || questions.every((q, j) => j === i ? !q.multi : answered(j, now) && !questions[j].multi);
+
   const tap = (i: number, value: string) => {
     const key = keys[i];
     if (hold.status(key) === 'sent') return;
@@ -162,10 +173,18 @@ function FollowUpsView({ questions }: { questions: QuestionData[] }) {
       : [value];
     hold.tap(key, { kind: 'followup', question_id: key, picked }, callId);
     if (!questions[i].multi) {
-      // Saved at once: it goes now, or the moment the agent is free.
-      hold.release(callId);
       flash(questions[i].options.find((o) => o.value === value)?.label ?? value);
+      // The last answer sends them all; until then, each waits.
+      if (goesNow(i)) finish();
     }
+  };
+
+  const type = (i: number, text: string) => {
+    const now = { ...typed, [i]: text };
+    setTyped(now);
+    flash(text);
+    // A new message, read as the answer to the question: with the others, once they are in.
+    if (goesNow(i, now)) finish(now);
   };
 
   if (questions.every((_, i) => done(i)) && saved.length === 0) return null;
@@ -220,12 +239,7 @@ function FollowUpsView({ questions }: { questions: QuestionData[] }) {
                 stem={question.stem}
                 answer={typed[i]}
                 disabled={sent}
-                onAnswer={(text) => {
-                  setTyped((t) => ({ ...t, [i]: text }));
-                  flash(text);
-                  // A new message: the agent reads it as the answer to the question it just asked.
-                  hold.say(text);
-                }}
+                onAnswer={(text) => type(i, text)}
               />
             </div>
           </div>
@@ -242,9 +256,10 @@ function FollowUpsView({ questions }: { questions: QuestionData[] }) {
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-2" aria-live="polite">
-        {anyHeld && questions.some((q, i) => q.multi && statuses[i] === 'held') && (
-          <Button data-testid="followups-send" onClick={() => hold.release(callId)}>
-            Submit
+        {/* Send early: what there is goes now; a question left blank is fine. */}
+        {(several || questions.some((q) => q.multi)) && questions.some((_, i) => answered(i) && statuses[i] !== 'sent') && (
+          <Button data-testid="followups-send" onClick={() => finish()}>
+            Send my answers
           </Button>
         )}
         <p className="text-sm text-muted-foreground" data-testid="followups-status">

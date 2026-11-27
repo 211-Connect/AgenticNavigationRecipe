@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CarePlanContextObject, type CarePlanContext } from '@/lib/care-plan-context';
 import { Hold } from '@/lib/hold';
 
+import { RefineCard } from './refine-card';
 import { Questions } from './story';
 
 afterEach(cleanup);
@@ -55,5 +56,29 @@ describe('the open questions', () => {
     const question = screen.getByText('What kind of food help do you need?');
     const place = screen.getByText('Where should I look for money for food?');
     expect(question.compareDocumentPosition(place) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('the refine card', () => {
+  it('counts the questions still waiting, not every one it came with', () => {
+    // Seen on the page (2026-11-27): it said "2 quick questions" and opened to one, because the
+    // other was already answered.
+    const hold = new Hold();
+    const questions = [
+      { id: 'fq-7', stem: 'Who is the food for?', multi: false, choices: [] },
+      { id: 'fq-8', stem: 'Can you get to a pantry?', multi: false, choices: [] },
+    ];
+    hold.tap('fq-7', { kind: 'followup', question_id: 'fq-7', picked: ['me'] });
+    hold.take(); // fq-7 sent
+    const value = {
+      activity: null, messages: [], plan: { needs: [] }, calls: [], ready: true, running: false, hasMessages: true,
+      hold, act: vi.fn(), send: vi.fn(async () => {}),
+    } as unknown as CarePlanContext;
+    render(
+      <CarePlanContextObject.Provider value={value}>
+        <RefineCard card={{ id: 'r1', name: 'show_followups', index: 1, args: { purpose: 'refine', questions, ui: '' } }} onClose={() => {}} />
+      </CarePlanContextObject.Provider>,
+    );
+    expect(screen.getByTestId('refine').textContent).toContain('One quick question');
   });
 });

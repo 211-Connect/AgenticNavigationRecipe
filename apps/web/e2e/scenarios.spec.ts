@@ -482,6 +482,11 @@ test('after the list, the corner offers refining questions once, and its X close
   await refine.getByTestId('refine-open').click();
   await expect(refine.getByTestId('followups')).toContainText('Who is the WIC help for?');
   await expect(refine.getByTestId('followups')).toContainText('Is anything else hard right now?');
+  // One answer of two sends nothing yet: the card stays, with the other question.
+  await refine.getByRole('button', { name: 'My child under 5' }).click();
+  await expect(refine).toBeVisible();
+  await expect(refine.getByTestId('followups')).toContainText('Is anything else hard right now?');
+  await expect(refine).toContainText('Saved: My child under 5');
   // The clarifying question stays where it was, under the need.
   await expect(page.getByTestId('followups').first()).toBeVisible();
   await refine.getByRole('button', { name: 'Close' }).click();
@@ -509,6 +514,8 @@ test('once every need has a service, the corner offers the PDF and what to look 
   expect((await download).suggestedFilename()).toMatch(/^care-plan-.*\.pdf$/);
   // A yes adds that need to the plan, to work on next.
   await ready.getByRole('button', { name: 'Yes, money for food' }).click();
+  // Two questions go together: the other is left blank, so the answer goes on Send.
+  await ready.getByTestId('followups-send').click();
   await expect(page.getByTestId('need-steps').locator('[data-need="N-FOD-01"]')).toBeVisible();
 });
 

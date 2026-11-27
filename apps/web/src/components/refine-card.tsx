@@ -2,10 +2,11 @@
 
 import type { ShowFollowupsArgs } from '@care-plan/ui-types';
 import { Sparkles } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 import { CornerCard } from '@/components/corner-card';
 import { Button } from '@/components/ui/button';
+import { useCarePlan } from '@/lib/care-plan-context';
 import type { DrawnCard } from '@/lib/story';
 import { FollowUpResults } from '@/openui/followups';
 
@@ -17,8 +18,11 @@ import { FollowUpResults } from '@/openui/followups';
  */
 export function RefineCard({ card, onClose }: { card: DrawnCard; onClose: () => void }) {
   const [open, setOpen] = useState(false);
+  const { hold } = useCarePlan();
+  useSyncExternalStore(hold.subscribe, hold.getVersion, hold.getVersion);
   const args = card.args as Partial<ShowFollowupsArgs>;
-  const count = args.questions?.length ?? 0;
+  // The questions still waiting for an answer, not every one the card came with.
+  const count = (args.questions ?? []).filter((q) => hold.status(q.id) !== 'sent').length;
   return (
     <CornerCard
       title="We may be able to find better help."
