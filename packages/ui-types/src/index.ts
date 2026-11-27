@@ -201,6 +201,7 @@ export interface CarePlan {
   passed_needs?: string[];
   place?: Place | null;
   place_declined?: boolean;
+  retired?: string[];
   signals?: SearchSignal[];
   stance_direction?: CodeNote | null;
   stance_relationship?: CodeNote | null;
@@ -283,15 +284,17 @@ export interface Place {
 /**
  * A search that needed help, kept for reporting.
  *
- * `widened`: nothing covered the need until code loosened the search (the area, then the
+ * `widened`: nothing covered the need until the search was loosened (the area, then the
  * need). `service_gap`: nothing covered it even then; a sign the data, or the service, is
- * missing in that area.
+ * missing in that area. `reassessed`: the agent corrected a need it had recorded, from what
+ * it learned since (`steps` says from what to what).
  *
  * This interface was referenced by `UiContract`'s JSON-Schema
  * via the `definition` "SearchSignal".
  */
 export interface SearchSignal {
-  kind: 'widened' | 'service_gap';
+  judged_by?: 'code' | 'agent';
+  kind: 'widened' | 'service_gap' | 'reassessed';
   need_code: string;
   need_label: string;
   place?: string | null;

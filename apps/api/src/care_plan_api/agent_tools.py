@@ -6,7 +6,7 @@ them (graph.py, the `tools` node): the model only asks.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -57,6 +57,13 @@ class PresentArgs(BaseModel):
         "first, at most 10. It replaces the list on the page, so keep the ones that still fit "
         "and leave out the ones that no longer do. Leave out to list the newest results first. "
         "An empty list keeps the list as it is.",
+    )
+    fit: Literal["good", "some", "none"] = Field(
+        default="good",
+        description="How well the services you list meet the active need, judged honestly from "
+        "what each one does: good (they help with it), some (a few might, or they could refer "
+        "the person on), none (none of them help with this need). With none, code widens the "
+        "search once and you get new results to judge.",
     )
 
 

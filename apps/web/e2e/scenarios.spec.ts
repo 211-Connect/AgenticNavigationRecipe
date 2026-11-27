@@ -224,6 +224,22 @@ test('nothing near the person, even searching wider, is flagged as a possible se
   await expect(plan.getByTestId('case-notes')).toContainText('Possible service gap');
 });
 
+test('a need already covered by a service in the plan is skipped: Next becomes Finish', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'The veteran' }).click();
+  await expect(page.getByTestId('next-need')).toContainText('Finding a Job');
+  // Rent is covered: a program in the plan (the first add opens the plan; close it).
+  await page.getByTestId('result-open').first().click();
+  await page.getByTestId('result-add').first().click();
+  await expect(page.getByTestId('care-plan-sheet')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('care-plan-sheet')).toHaveCount(0);
+  // Jobs next, from its tab. Rent waits, but it is covered: nothing is left to go to.
+  await page.getByTestId('need-steps').locator('[data-need="N-WRK-01"] button').click();
+  await page.getByTestId('skip-place').click();
+  await expect(page.getByTestId('next-need')).toContainText('Finish');
+});
+
 test('the ack shows first, before any card, and the reply does not repeat it', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'The veteran' }).click();

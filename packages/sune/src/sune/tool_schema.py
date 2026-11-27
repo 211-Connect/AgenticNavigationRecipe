@@ -31,6 +31,12 @@ class NeedUpdate(BaseModel):
     code: str = Field(description="A SUNE need code. Only when you are confident.")
     urgency: Urgency = Field(default="U-X", description="U-X when the person did not say.")
     barriers: list[CodeDetail] = Field(default_factory=list, description="E-BAR-* codes.")
+    replaces: str | None = Field(
+        default=None,
+        description="A need code you recorded earlier that this one corrects, when what you "
+        "learned since (an answer, more detail) shows the first reading was wrong. The old "
+        "need is taken off the case.",
+    )
 
 
 class GroupQuery(BaseModel):
@@ -151,7 +157,8 @@ def sanitize(update: CarePlanUpdate) -> CarePlanUpdate:
         if need.code == UNKNOWN_NEED or not is_need(need.code):
             continue
         barriers = [b for b in need.barriers if b.code in barrier_codes]
-        needs.append(need.model_copy(update={"barriers": barriers}))
+        replaces = need.replaces if need.replaces and is_need(need.replaces) and need.replaces != need.code else None
+        needs.append(need.model_copy(update={"barriers": barriers, "replaces": replaces}))
     return update.model_copy(
         update={
             "needs": needs,

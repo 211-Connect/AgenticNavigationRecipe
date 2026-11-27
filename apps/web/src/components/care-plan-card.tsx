@@ -212,9 +212,12 @@ export function CarePlanCard() {
                 {(plan?.signals ?? []).map((s) => (
                   <li key={`${s.kind}-${s.need_code}-${s.place ?? ''}`} data-kind={s.kind} className="flex flex-col">
                     <span className="flex items-center gap-1.5">
-                      <Badge className={s.kind === 'service_gap' ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-brand/30 text-brand'}>
-                        {s.kind === 'service_gap' ? 'Possible service gap' : 'Widened'}
+                      <Badge className={s.kind === 'service_gap' ? 'border-amber-300 bg-amber-50 text-amber-900' : s.kind === 'reassessed' ? 'border-violet-300 bg-violet-50 text-violet-900' : 'border-brand/30 text-brand'}>
+                        {s.kind === 'service_gap' ? 'Possible service gap' : s.kind === 'reassessed' ? 'Reassessed' : 'Widened'}
                       </Badge>
+                      {s.judged_by === 'agent' && s.kind !== 'reassessed' && (
+                        <span className="text-[11px] text-muted-foreground" title="The agent read the results and judged them">judged by the agent</span>
+                      )}
                       <span className="font-medium">{s.need_label}</span>
                       <span className="font-mono text-xs text-muted-foreground">{s.need_code}</span>
                     </span>

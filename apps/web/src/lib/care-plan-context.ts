@@ -16,7 +16,7 @@ export type ChatMessage = {
 
 /** What the agent is doing now, from its `agent_activity` events. Cleared when a run ends. */
 export type Activity = {
-  kind: 'thinking' | 'place' | 'searching' | 'widening' | 'found' | 'gap';
+  kind: 'thinking' | 'place' | 'searching' | 'widening' | 'found' | 'gap' | 'reassessed';
   text: string;
   need_code?: string | null;
   /** `anywhere`: the search dropped the person's area. */

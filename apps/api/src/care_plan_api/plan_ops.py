@@ -67,12 +67,13 @@ def record_signal(plan: CarePlan, signal: SearchSignal) -> None:
         plan.signals = [s for s in plan.signals if not (s.kind == "service_gap" and s.need_code == signal.need_code)]
     plan.signals.append(signal)
     where = f" near {signal.place}" if signal.place else ""
-    text = (
-        f"Possible service gap: {signal.need_label}{where}. Nothing fit, even after widening "
-        f"({'; '.join(signal.steps) or 'no wider search possible'})."
-        if signal.kind == "service_gap"
-        else f"Found by widening: {signal.need_label}{where} ({'; '.join(signal.steps)})."
-    )
+    if signal.kind == "reassessed":
+        text = f"Reassessed the need: {'; '.join(signal.steps)}."
+    elif signal.kind == "service_gap":
+        text = (f"Possible service gap: {signal.need_label}{where}. Nothing fit, even after widening "
+                f"({'; '.join(signal.steps) or 'no wider search possible'}).")
+    else:
+        text = f"Found by widening: {signal.need_label}{where} ({'; '.join(signal.steps)})."
     known = {n.text for n in plan.case_notes}
     if text not in known:
         plan.case_notes.append(CaseNote(text=text, turn=signal.turn))
@@ -123,9 +124,26 @@ def apply_update(plan: CarePlan, update: CarePlanUpdate, turn: int) -> CarePlan:
     plan = plan.model_copy(deep=True)
     for item in update.needs:
         need = plan.need(item.code)
+        old = plan.need(item.replaces) if item.replaces else None
         if need is None:
             need = PlanNeed(code=item.code, label=need_label(item.code), turn=turn)
-            plan.needs.append(need)
+            if old is not None:
+                # The corrected need takes the old one's place in the order, and its status.
+                need.status = old.status
+                plan.needs.insert(plan.needs.index(old), need)
+            else:
+                plan.needs.append(need)
+        if old is not None and old is not need:
+            # What the person added under the old reading stays theirs, under the new one.
+            need.resources += [r for r in old.resources if all(r.id != x.id for x in need.resources)]
+            plan.needs.remove(old)
+            if old.code not in plan.retired:
+                plan.retired.append(old.code)
+            if plan.focus == old.code:
+                plan.focus = need.code
+            record_signal(plan, SearchSignal(kind="reassessed", need_code=need.code, need_label=need.label,
+                                             place=plan.place.label if plan.place else None,
+                                             steps=[f"{old.label} → {need.label}"], judged_by="agent", turn=turn))
         if item.urgency != "U-X":
             need.urgency = item.urgency
         need.barriers = _merge_notes(need.barriers, item.barriers, turn)
@@ -175,9 +193,11 @@ def refocus(plan: CarePlan) -> CarePlan:
     for need in own:
         need.needs_place = needs_place(need.code)
 
-    def rank(need: PlanNeed) -> tuple[int, int, int]:
+    def rank(need: PlanNeed) -> tuple[int, int, int, int]:
         safety = 0 if plan.danger and need.code.startswith("N-SAF") else 1
-        return (safety, URGENCY_ORDER.index(need.urgency), own.index(need))
+        # A need the person already has a service for comes after the ones they do not.
+        covered = 1 if need.resources else 0
+        return (safety, covered, URGENCY_ORDER.index(need.urgency), own.index(need))
 
     waiting = [n for n in own if n.status == "waiting"]
     current = next((n for n in own if n.code == plan.focus and n.status == "active"), None)
@@ -218,7 +238,13 @@ def advance(plan: CarePlan) -> CarePlan:
         need.status = "done"
     plan.focus = None
     plan.focus_pinned = False
-    return refocus(plan)
+    refocus(plan)
+    # A need that already has a service in the plan is met: Next goes past it.
+    while plan.focus and (current := plan.need(plan.focus)) is not None and current.resources:
+        current.status = "done"
+        plan.focus = None
+        refocus(plan)
+    return plan
 
 
 def place_gate(plan: CarePlan) -> bool:

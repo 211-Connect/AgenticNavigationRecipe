@@ -171,6 +171,13 @@
           "title": "Place Declined",
           "type": "boolean"
         },
+        "retired": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Retired",
+          "type": "array"
+        },
         "signals": {
           "items": {
             "$ref": "#/$defs/SearchSignal"
@@ -968,12 +975,22 @@
       "type": "object"
     },
     "SearchSignal": {
-      "description": "A search that needed help, kept for reporting.\n\n`widened`: nothing covered the need until code loosened the search (the area, then the\nneed). `service_gap`: nothing covered it even then; a sign the data, or the service, is\nmissing in that area.",
+      "description": "A search that needed help, kept for reporting.\n\n`widened`: nothing covered the need until the search was loosened (the area, then the\nneed). `service_gap`: nothing covered it even then; a sign the data, or the service, is\nmissing in that area. `reassessed`: the agent corrected a need it had recorded, from what\nit learned since (`steps` says from what to what).",
       "properties": {
+        "judged_by": {
+          "default": "code",
+          "enum": [
+            "code",
+            "agent"
+          ],
+          "title": "Judged By",
+          "type": "string"
+        },
         "kind": {
           "enum": [
             "widened",
-            "service_gap"
+            "service_gap",
+            "reassessed"
           ],
           "title": "Kind",
           "type": "string"

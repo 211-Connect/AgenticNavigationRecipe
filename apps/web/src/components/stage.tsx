@@ -26,6 +26,7 @@ function doneText(step: Activity): string {
   if (step.kind === 'searching') return step.text.replace(/^Searching for/, 'Searched for');
   if (step.kind === 'widening') return step.broad ? `Tried ${step.broad}` : 'Searched anywhere';
   if (step.kind === 'gap') return 'Nothing fits';
+  if (step.kind === 'reassessed') return step.text.replace(/^Changed my read: /, 'Changed: ');
   return step.text;
 }
 
@@ -99,7 +100,9 @@ export function Stage() {
   // A need that waits and has no list yet, opened while another loads: it starts when that
   // one is done. One that has a list shows it at once: nothing to wait for.
   const queued = Boolean(need && !isActive && need.status === 'waiting' && !(need.shown ?? []).length);
-  const next = own.find((n) => n.status === 'waiting');
+  // The next need to work: one that waits and has nothing in the plan yet. A covered need is
+  // met; Next goes past it (as the agent does), and Finish ends when every need is.
+  const next = own.find((n) => n.status === 'waiting' && !(n.resources ?? []).length);
 
   const last = lastUserIndex(messages);
   // A done need opened again gives way when the agent moves on or the person says more:

@@ -141,12 +141,13 @@ class V2Call(BaseModel):
 class SearchSignal(BaseModel):
     """A search that needed help, kept for reporting.
 
-    `widened`: nothing covered the need until code loosened the search (the area, then the
+    `widened`: nothing covered the need until the search was loosened (the area, then the
     need). `service_gap`: nothing covered it even then; a sign the data, or the service, is
-    missing in that area.
+    missing in that area. `reassessed`: the agent corrected a need it had recorded, from what
+    it learned since (`steps` says from what to what).
     """
 
-    kind: Literal["widened", "service_gap"]
+    kind: Literal["widened", "service_gap", "reassessed"]
     need_code: str
     need_label: str
     #: The area the person gave, when there was one.
@@ -156,6 +157,9 @@ class SearchSignal(BaseModel):
     query: str | None = None
     #: The last call made, so the search can be rerun.
     url: str | None = None
+    #: Who judged it: `code` (V2 matched nothing to the need) or `agent` (the model read the
+    #: results and found none that help).
+    judged_by: Literal["code", "agent"] = "code"
     turn: int = 0
 
 
@@ -187,6 +191,8 @@ class CarePlan(BaseModel):
     access_word: str | None = None
     #: Searches that were widened, or found a likely service gap. See SearchSignal.
     signals: list[SearchSignal] = Field(default_factory=list)
+    #: Need codes taken off the case on purpose (a corrected reading): never put back.
+    retired: list[str] = Field(default_factory=list)
 
     def need(self, code: str) -> PlanNeed | None:
         return next((n for n in self.needs if n.code == code), None)
