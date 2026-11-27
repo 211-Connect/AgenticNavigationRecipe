@@ -887,6 +887,8 @@ def build_graph(
                 + (f"Waiting, in this order: {'; '.join(waiting)}. " if waiting else "")
                 + (f"Done: {'; '.join(done)}." if done else "")
             )
+            if focus and not waiting:
+                lines.append("No need waits after this one: do not mention Next need.")
             if focus and not focus.needs_place and not plan.place:
                 lines.append("This need is met by phone or online, so code shows no place card: do not "
                              "point the person to one or ask for their area.")

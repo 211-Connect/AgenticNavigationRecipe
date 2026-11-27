@@ -216,6 +216,16 @@ async def test_the_notes_say_no_place_card_comes_for_help_by_phone_or_online():
     assert any("code shows no place card" in n for n in notes)
 
 
+async def test_the_notes_say_when_no_need_waits():
+    # Seen live (LangSmith, 2026-11-27): on the last need the model said "tap Next need and
+    # I'll keep going", with nothing left to go to.
+    s = await play("hospital")
+    last = " ".join(str(m.content) for m in s.model.seen[-1].messages)
+    assert "No need waits after this one" in last
+    first = " ".join(str(m.content) for m in s.model.seen[0].messages)
+    assert "No need waits after this one" not in first
+
+
 async def test_a_new_need_said_later_becomes_the_active_one():
     s = Session()
     await s.say(user_text("veteran"))
