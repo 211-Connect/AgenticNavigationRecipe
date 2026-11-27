@@ -702,147 +702,6 @@
       "title": "PlanNeed",
       "type": "object"
     },
-    "QuestionOption": {
-      "properties": {
-        "description": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Description"
-        },
-        "label": {
-          "title": "Label",
-          "type": "string"
-        },
-        "parameter": {
-          "enum": [
-            "needs",
-            "passed_needs",
-            "urgency"
-          ],
-          "title": "Parameter",
-          "type": "string"
-        },
-        "results_count": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Results Count"
-        },
-        "value": {
-          "title": "Value",
-          "type": "string"
-        }
-      },
-      "required": [
-        "label",
-        "value",
-        "parameter"
-      ],
-      "title": "QuestionOption",
-      "type": "object"
-    },
-    "QuestionPayload": {
-      "description": "V2's emergency question (the `ask_emergency` card). Stem, options and hotlines are V2's own.",
-      "properties": {
-        "allow_other": {
-          "default": false,
-          "title": "Allow Other",
-          "type": "boolean"
-        },
-        "hotlines": {
-          "items": {
-            "$ref": "#/$defs/Hotline"
-          },
-          "title": "Hotlines",
-          "type": "array"
-        },
-        "id": {
-          "title": "Id",
-          "type": "string"
-        },
-        "kind": {
-          "enum": [
-            "emergency",
-            "question"
-          ],
-          "title": "Kind",
-          "type": "string"
-        },
-        "multi_select": {
-          "default": false,
-          "title": "Multi Select",
-          "type": "boolean"
-        },
-        "none_of_these": {
-          "default": false,
-          "title": "None Of These",
-          "type": "boolean"
-        },
-        "options": {
-          "items": {
-            "$ref": "#/$defs/QuestionOption"
-          },
-          "title": "Options",
-          "type": "array"
-        },
-        "placement": {
-          "enum": [
-            "popup",
-            "before_results",
-            "with_results"
-          ],
-          "title": "Placement",
-          "type": "string"
-        },
-        "stem": {
-          "title": "Stem",
-          "type": "string"
-        },
-        "type": {
-          "enum": [
-            "emergency",
-            "urgency",
-            "need"
-          ],
-          "title": "Type",
-          "type": "string"
-        },
-        "v2_url": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "V2 Url"
-        }
-      },
-      "required": [
-        "kind",
-        "id",
-        "type",
-        "placement",
-        "stem"
-      ],
-      "title": "QuestionPayload",
-      "type": "object"
-    },
     "Resource": {
       "description": "One service at one location, as a card shows it. Built from a V2 hit's `_source`.",
       "properties": {
@@ -1409,6 +1268,91 @@
       "title": "ResourceDetails",
       "type": "object"
     },
+    "SafetyCheckArgs": {
+      "description": "V2's safety check, the `ask_emergency` card: a safety valve, not how the agent asks.\n\nThe agent's own questions are follow-ups (`show_followups`). This one comes from V2's\nemergency detection on the person's words (triage). Stem, options and hotlines are V2's own.",
+      "properties": {
+        "hotlines": {
+          "items": {
+            "$ref": "#/$defs/Hotline"
+          },
+          "title": "Hotlines",
+          "type": "array"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/SafetyOption"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "placement": {
+          "enum": [
+            "popup",
+            "before_results",
+            "with_results"
+          ],
+          "title": "Placement",
+          "type": "string"
+        },
+        "stem": {
+          "title": "Stem",
+          "type": "string"
+        },
+        "v2_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "V2 Url"
+        }
+      },
+      "required": [
+        "id",
+        "placement",
+        "stem"
+      ],
+      "title": "SafetyCheckArgs",
+      "type": "object"
+    },
+    "SafetyOption": {
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ],
+      "title": "SafetyOption",
+      "type": "object"
+    },
     "SearchSignal": {
       "description": "A search that needed help, kept for reporting.\n\n`widened`: nothing covered the need until the search was loosened (the area, then the\nneed). `service_gap`: nothing covered it even then; a sign the data, or the service, is\nmissing in that area. `reassessed`: the agent corrected a need it had recorded, from what\nit learned since (`steps` says from what to what).",
       "properties": {
@@ -1809,7 +1753,7 @@
       "$ref": "#/$defs/Action"
     },
     "ask_emergency": {
-      "$ref": "#/$defs/QuestionPayload"
+      "$ref": "#/$defs/SafetyCheckArgs"
     },
     "ask_place": {
       "$ref": "#/$defs/AskPlaceArgs"

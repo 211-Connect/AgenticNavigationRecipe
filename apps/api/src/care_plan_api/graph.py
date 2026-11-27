@@ -80,7 +80,6 @@ from v2_client import (
     SearchParams,
     V2Client,
     V2Error,
-    canonical_type,
     emergency_question_of,
     hotlines_of,
     placement_of,
@@ -111,8 +110,8 @@ from .contract import (
     FollowUpChoice,
     FollowUpQuestion,
     Hotline,
-    QuestionOption,
-    QuestionPayload,
+    SafetyCheckArgs,
+    SafetyOption,
     ShowEmergencyArgs,
     ShowFollowupsArgs,
     ShowResourcesArgs,
@@ -225,7 +224,7 @@ class AgentState(TypedDict, total=False):
     #: Every follow-up question drawn, by id (a FollowUpQuestion).
     followups: dict[str, dict[str, Any]]
     ack_text: str
-    #: The emergency question drawn this turn (a QuestionPayload).
+    #: The safety check drawn this turn (a SafetyCheckArgs).
     triage_question: dict[str, Any] | None
     #: The turn a hotline card (show_emergency) was last drawn.
     hotline_turn: int
@@ -267,28 +266,17 @@ def _text(message: AnyMessage) -> str:
     return " ".join(p.get("text", "") for p in content if isinstance(p, dict))
 
 
-def _question_payload(question: Question, url: str | None) -> QuestionPayload:
-    kind = canonical_type(question.type)
-    return QuestionPayload(
-        kind="emergency" if kind == "emergency" else "question",
+def _safety_check(question: Question, url: str | None) -> SafetyCheckArgs:
+    """V2's emergency question as the safety-check card: V2's words, V2's numbers."""
+    return SafetyCheckArgs(
         id=question.id,
-        type=kind,
         placement=placement_of(question),
         stem=question.stem,
         options=[
-            QuestionOption(
-                label=o.label,
-                value=o.value,
-                parameter=o.parameter,
-                description=o.description,
-                results_count=o.results_count,
-            )
+            SafetyOption(label=o.label, value=o.value, description=o.description)
             for o in visible_options(question)
             if o.value and o.parameter
         ],
-        multi_select=question.multi_select,
-        allow_other=question.allow_other,
-        none_of_these=question.none_of_these,
         hotlines=[Hotline(label=h.label, number=h.number) for h in hotlines_of(question)],
         v2_url=url,
     )
@@ -884,7 +872,7 @@ def build_graph(
         # sends again even for a ZIP code) is not drawn again. "Yes, I am in danger" stays U-0.
         if question is None or state.get("safety_answered"):
             return {"v2_calls": calls}
-        payload = _question_payload(question, result.url)
+        payload = _safety_check(question, result.url)
         drawn = await _draw(ASK_EMERGENCY, payload.model_dump(), config)
         return {"v2_calls": calls, "triage_question": payload.model_dump(), "messages": drawn}
 
@@ -1299,7 +1287,7 @@ def build_graph(
             question = emergency_question_of(response)
             if question is None:
                 continue
-            payload = _question_payload(question, result.url)
+            payload = _safety_check(question, result.url)
             if plan.danger and not payload.options and hotline_turn != turn:
                 # U-0 was sent: V2's hotline-only answer. It closes the question triage drew.
                 card = ShowEmergencyArgs(stem=payload.stem, hotlines=payload.hotlines,

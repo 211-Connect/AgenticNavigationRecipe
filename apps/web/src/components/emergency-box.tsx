@@ -3,7 +3,7 @@
 import { Phone } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import type { Hotline, QuestionOption, ShowEmergencyArgs } from '@care-plan/ui-types';
+import type { Hotline, SafetyOption, ShowEmergencyArgs } from '@care-plan/ui-types';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -52,7 +52,7 @@ type BoxProps = {
   hotlines?: Hotline[];
   /** The calmer orange card: placement before_results, not the popup. */
   soft?: boolean;
-  options?: QuestionOption[];
+  options?: SafetyOption[];
   busy?: boolean;
   onAnswer?: (value: string) => void;
   onSkip?: () => void;

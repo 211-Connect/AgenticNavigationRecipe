@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 
-import type { AskPlaceArgs, QuestionPayload, ShowEmergencyArgs, ShowFollowupsArgs } from '@care-plan/ui-types';
+import type { AskPlaceArgs, SafetyCheckArgs, ShowEmergencyArgs, ShowFollowupsArgs } from '@care-plan/ui-types';
 
 import { AskPlaceCard } from '@/components/ask-place-card';
 import { EmergencyBox, EmergencyCard } from '@/components/emergency-box';
@@ -16,7 +16,7 @@ import { FollowUpResults } from '@/openui/followups';
  * tap is held while the agent works and sent when it is free. "Yes, I am in danger" keeps
  * the numbers on screen until V2's hotline card replaces them.
  */
-function EmergencyQuestion({ question: asked, callId }: { question: Partial<QuestionPayload>; callId: string }) {
+function EmergencyQuestion({ question: asked, callId }: { question: Partial<SafetyCheckArgs>; callId: string }) {
   const { hold, plan } = useCarePlan();
   // V2's classifier is quick and can be noisy: its popup blocks the page only when the agent
   // agrees there is a risk now. Until then, or if it does not, it is a card that blocks
@@ -37,7 +37,7 @@ function EmergencyQuestion({ question: asked, callId }: { question: Partial<Ques
   const id = question.id;
   return (
     <QuestionCard
-      question={question as QuestionPayload}
+      question={question as SafetyCheckArgs}
       onAnswer={(answer) =>
         hold.tap(callId, { kind: 'emergency', question_id: id, picked: answer.picked ?? [], skipped: Boolean(answer.skipped) })
       }
@@ -56,7 +56,7 @@ export function EmergencySlot() {
     <div className="flex flex-col gap-3 pt-5">
       {/* V2's hotline card answers the question before it: the two are never both shown. */}
       {ask && !(shown && shown.index > ask.index) && (
-        <EmergencyQuestion key={ask.id} callId={ask.id} question={ask.args as Partial<QuestionPayload>} />
+        <EmergencyQuestion key={ask.id} callId={ask.id} question={ask.args as Partial<SafetyCheckArgs>} />
       )}
       {shown && <EmergencyCard key={shown.id} args={shown.args as Partial<ShowEmergencyArgs>} />}
     </div>

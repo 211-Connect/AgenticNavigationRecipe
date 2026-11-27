@@ -317,7 +317,7 @@ async def test_the_emergency_question_comes_first_with_v2s_own_hotlines():
     names = [c["name"] for c in s.tool_calls()]
     assert names[0] == "ask_emergency" and "show_resources" in names
     question = s.tool_calls("ask_emergency")[0]["args"]
-    assert (question["kind"], question["placement"]) == ("emergency", "popup")
+    assert question["placement"] == "popup"
     assert question["hotlines"] == [
         {"label": "Suicide and Crisis Lifeline", "number": "988"},
         {"label": "Emergency", "number": "911"},

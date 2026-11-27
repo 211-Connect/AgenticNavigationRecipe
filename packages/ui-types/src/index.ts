@@ -7,7 +7,7 @@
  */
 export interface UiContract {
   action: Action;
-  ask_emergency: QuestionPayload;
+  ask_emergency: SafetyCheckArgs;
   ask_place: AskPlaceArgs;
   show_emergency: ShowEmergencyArgs;
   show_followups: ShowFollowupsArgs;
@@ -35,22 +35,20 @@ export interface Action {
   type: 'add' | 'dismiss' | 'remove' | 'next_need' | 'skip_place' | 'pick_location' | 'focus_need' | 'show_more';
 }
 /**
- * V2's emergency question (the `ask_emergency` card). Stem, options and hotlines are V2's own.
+ * V2's safety check, the `ask_emergency` card: a safety valve, not how the agent asks.
+ *
+ * The agent's own questions are follow-ups (`show_followups`). This one comes from V2's
+ * emergency detection on the person's words (triage). Stem, options and hotlines are V2's own.
  *
  * This interface was referenced by `UiContract`'s JSON-Schema
- * via the `definition` "QuestionPayload".
+ * via the `definition` "SafetyCheckArgs".
  */
-export interface QuestionPayload {
-  allow_other?: boolean;
+export interface SafetyCheckArgs {
   hotlines?: Hotline[];
   id: string;
-  kind: 'emergency' | 'question';
-  multi_select?: boolean;
-  none_of_these?: boolean;
-  options?: QuestionOption[];
+  options?: SafetyOption[];
   placement: 'popup' | 'before_results' | 'with_results';
   stem: string;
-  type: 'emergency' | 'urgency' | 'need';
   v2_url?: string | null;
 }
 /**
@@ -63,13 +61,11 @@ export interface Hotline {
 }
 /**
  * This interface was referenced by `UiContract`'s JSON-Schema
- * via the `definition` "QuestionOption".
+ * via the `definition` "SafetyOption".
  */
-export interface QuestionOption {
+export interface SafetyOption {
   description?: string | null;
   label: string;
-  parameter: 'needs' | 'passed_needs' | 'urgency';
-  results_count?: number | null;
   value: string;
 }
 /**

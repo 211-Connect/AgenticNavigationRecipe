@@ -83,10 +83,10 @@ describe('QuestionCard', () => {
       <QuestionCard
         onAnswer={onAnswer}
         question={{
-          kind: 'emergency', id: 'emergency', type: 'emergency', placement: 'before_results',
+          id: 'emergency', placement: 'before_results',
           stem: 'Are you or someone else in danger right now?',
           hotlines: [{ label: 'Crisis line', number: '988' }],
-          options: [{ label: 'Yes, I am in danger', value: 'U-0', parameter: 'urgency' }],
+          options: [{ label: 'Yes, I am in danger', value: 'U-0' }],
         }}
       />,
     );

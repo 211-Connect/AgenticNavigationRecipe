@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 
-import type { QuestionPayload } from '@care-plan/ui-types';
+import type { SafetyCheckArgs } from '@care-plan/ui-types';
 
 import { Phone, ShieldAlert, X } from 'lucide-react';
 
@@ -12,13 +12,14 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 export type EmergencyAnswer = { picked?: string[]; skipped?: boolean };
 
 type Props = {
-  question: QuestionPayload;
+  question: SafetyCheckArgs;
   /** The tap. It is held while the agent works, then sent: code applies it, no model reads it. */
   onAnswer: (answer: EmergencyAnswer) => void;
 };
 
 /**
- * V2's emergency question, drawn the moment triage returns. The stem, the options and the
+ * V2's safety check (its emergency question), drawn the moment triage returns: a safety valve,
+ * not how the agent asks (that is follow-ups). The stem, the options and the
  * hotlines are V2's own words. It opens as a modal when its placement is `popup`, and is a
  * card in the chat otherwise.
  */
@@ -68,7 +69,7 @@ export function QuestionCard({ question, onAnswer }: Props) {
  * numbers and the one answer that matters. Closing it skips the question.
  */
 function SoftEmergency({ question, busy, onYes, onSkip }: {
-  question: QuestionPayload; busy: boolean; onYes: (value: string) => void; onSkip: () => void;
+  question: SafetyCheckArgs; busy: boolean; onYes: (value: string) => void; onSkip: () => void;
 }) {
   const yes = (question.options ?? []).find((o) => o.value === 'U-0');
   return (
