@@ -267,3 +267,8 @@ class CarePlan(BaseModel):
 
     def need(self, code: str) -> PlanNeed | None:
         return next((n for n in self.needs if n.code == code), None)
+
+    @property
+    def active_need(self) -> PlanNeed | None:
+        """The need being worked on now (`focus`), if any."""
+        return self.need(self.focus) if self.focus else None

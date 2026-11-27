@@ -6,7 +6,6 @@ import json
 
 import httpx
 import respx
-
 from care_plan_api.offline import replay
 from care_plan_api.plan_ops import details_from_record
 from v2_client import ResourceRecord, V2Client

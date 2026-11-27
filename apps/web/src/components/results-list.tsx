@@ -3,7 +3,7 @@
 import { Check, ChevronLeft, ChevronRight, Code, Expand, ExternalLink, FileText, MapPin, MonitorSmartphone, Phone, Plus, Search, TriangleAlert, Users, X } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 
-import type { PlanNeed, SearchSignal } from '@care-plan/ui-types';
+import type { PlanNeed, Resource, SearchSignal } from '@care-plan/ui-types';
 
 import { ResourceDetailsSheet } from '@/components/resource-details';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -70,6 +70,26 @@ function WhyChips({ reasons }: { reasons: Reason[] }) {
   );
 }
 
+/** Call is a tel: link and Directions a maps link; neither goes through the agent. */
+function CallAndDirections({ resource }: { resource: Resource }) {
+  return (
+    <>
+      {resource.phone && (
+        <a href={telHref(resource.phone)} title={resource.phone} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+          <Phone className="size-3.5" aria-hidden="true" />
+          Call
+        </a>
+      )}
+      {resource.directions_url && (
+        <a href={resource.directions_url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+          <MapPin className="size-3.5" aria-hidden="true" />
+          Directions
+        </a>
+      )}
+    </>
+  );
+}
+
 function LocationPicker({ group, need }: { group: ServiceGroup; need: PlanNeed }) {
   const { act, running } = useCarePlan();
   return (
@@ -118,12 +138,15 @@ function ResultRow({ group, need, needs, isNew }: { group: ServiceGroup; need: P
   const lit = highlighted != null && group.locations.some((l) => l.id === highlighted);
   const showOrg = resource.organization && !resource.name.includes(resource.organization);
   const [details, setDetails] = useState(false);
-  const addButton = (
+  const addButton = (after?: () => void) => (
     <Button
       size="sm"
       disabled={running || addedHere}
       data-testid="result-add"
-      onClick={() => act({ type: 'add', resource_id: resource.id, need_code: need.code })}
+      onClick={() => {
+        after?.();
+        act({ type: 'add', resource_id: resource.id, need_code: need.code });
+      }}
     >
       {addedHere ? <Check className="size-3.5" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
       {addedHere ? 'Added' : addedElsewhere ? 'Add this location' : 'Add to plan'}
@@ -203,23 +226,12 @@ function ResultRow({ group, need, needs, isNew }: { group: ServiceGroup; need: P
             </dl>
           )}
           <div className="flex flex-wrap items-center gap-1.5">
-            {addButton}
+            {addButton()}
             <Button variant="outline" size="sm" data-testid="result-more" onClick={() => setDetails(true)}>
               <FileText className="size-3.5" aria-hidden="true" />
               Details
             </Button>
-            {resource.phone && (
-              <a href={telHref(resource.phone)} title={resource.phone} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-                <Phone className="size-3.5" aria-hidden="true" />
-                Call
-              </a>
-            )}
-            {resource.directions_url && (
-              <a href={resource.directions_url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-                <MapPin className="size-3.5" aria-hidden="true" />
-                Directions
-              </a>
-            )}
+            <CallAndDirections resource={resource} />
             {resource.website && (
               <a href={resource.website} target="_blank" rel="noreferrer" aria-label="Website" title="Website" className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'min-w-11 md:min-w-8' })}>
                 <ExternalLink className="size-3.5" aria-hidden="true" />
@@ -242,30 +254,8 @@ function ResultRow({ group, need, needs, isNew }: { group: ServiceGroup; need: P
       )}
       <ResourceDetailsSheet resource={resource} open={details} onOpenChange={setDetails}>
         {/* Adding closes the sheet: the first add opens the plan, which shows it. */}
-        <Button
-          size="sm"
-          disabled={running || addedHere}
-          data-testid="result-add"
-          onClick={() => {
-            setDetails(false);
-            act({ type: 'add', resource_id: resource.id, need_code: need.code });
-          }}
-        >
-          {addedHere ? <Check className="size-3.5" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
-          {addedHere ? 'Added' : addedElsewhere ? 'Add this location' : 'Add to plan'}
-        </Button>
-        {resource.phone && (
-          <a href={telHref(resource.phone)} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-            <Phone className="size-3.5" aria-hidden="true" />
-            Call
-          </a>
-        )}
-        {resource.directions_url && (
-          <a href={resource.directions_url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-            <MapPin className="size-3.5" aria-hidden="true" />
-            Directions
-          </a>
-        )}
+        {addButton(() => setDetails(false))}
+        <CallAndDirections resource={resource} />
       </ResourceDetailsSheet>
     </li>
   );

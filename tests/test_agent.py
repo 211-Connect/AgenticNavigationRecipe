@@ -235,13 +235,17 @@ REFINE = (
 )
 
 
+def wic_with_refine() -> CountingModel:
+    """WIC searched with no place, then a list with refining questions."""
+    return script(WIC, [WIC_CASE, WIC_SEARCH], [call("present_plan", message="Here are WIC offices.", refine=REFINE)])
+
+
 def refine_cards(s: Session) -> list[dict]:
     return [c["args"] for c in s.tool_calls("show_followups") if c["args"].get("purpose") == "refine"]
 
 
 async def test_refining_questions_come_after_the_list_once_per_need():
-    model = script(WIC, [WIC_CASE, WIC_SEARCH], [call("present_plan", message="Here are WIC offices.", refine=REFINE)])
-    s = Session(model)
+    s = Session(wic_with_refine())
     await s.say(WIC, care_plan=NO_PLACE)
     (card,) = refine_cards(s)
     assert card["need_code"] == "N-FOD-02"
@@ -272,8 +276,7 @@ async def test_no_refining_questions_without_a_list_or_in_danger():
 
 
 async def test_a_refining_answer_reaches_the_agent_marked_as_refining():
-    model = script(WIC, [WIC_CASE, WIC_SEARCH], [call("present_plan", message="Here are WIC offices.", refine=REFINE)])
-    s = Session(model)
+    s = Session(wic_with_refine())
     await s.say(WIC, care_plan=NO_PLACE)
     await s.tap_followup("child")
     notes = " ".join(str(m.content) for m in s.model.seen[-1].messages)

@@ -12,15 +12,15 @@ import json
 import httpx
 import pytest
 from ag_ui_langgraph import LangGraphAgent
-
 from care_plan_api.graph import build_graph
 from care_plan_api.models import OpenRouterModel
-from care_plan_api.prompts import ACK_MAX_TOKENS, ACK_PROMPT
 from care_plan_api.offline import replay
+from care_plan_api.prompts import ACK_MAX_TOKENS, ACK_PROMPT
 from care_plan_api.settings import Settings
 from v2_client import V2Client
 
-from .support import BASE_URL, NO_PLACE as PLAN_WITHOUT_PLACE, TENANT, user_text
+from .support import BASE_URL, TENANT, user_text
+from .support import NO_PLACE as PLAN_WITHOUT_PLACE
 
 #: WIC is met at a place; these tests are about the model, so the person gave none.
 NO_PLACE = {"care_plan": PLAN_WITHOUT_PLACE}
@@ -157,32 +157,37 @@ async def test_the_agent_stays_out_of_the_stream_and_the_ack_streams(wire):
     assert roles[-1] == "assistant"
 
 
-async def test_a_slow_step_is_tried_again_on_the_next_provider():
-    # Seen live (LangSmith, 2026-11-27): single agent steps of 18 and 31 s on one provider.
+
+async def slow_first_step(**settings: object) -> list[dict]:
+    """One agent step whose first try hangs: the bodies OpenRouter saw, in order."""
     import asyncio
 
-    from langchain_core.messages import HumanMessage
-
     from care_plan_api.models import AgentStep
+    from langchain_core.messages import HumanMessage
 
     seen: list[dict] = []
 
     async def slow_then_fast(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        seen.append(body)
+        seen.append(json.loads(request.content))
         if len(seen) == 1:
             await asyncio.sleep(5)  # the first provider hangs; the step must not wait for it
         return openrouter(request)
 
     openrouter.requests = []
-    settings = Settings(_env_file=None, openrouter_api_key="sk-or-test", openrouter_model="test/model",
-                        openrouter_providers="anthropic, amazon-bedrock", model_step_timeout_s=0.2)
-    model = OpenRouterModel(settings, http_client=httpx.AsyncClient(transport=httpx.MockTransport(slow_then_fast)))
+    model = OpenRouterModel(
+        Settings(_env_file=None, openrouter_api_key="sk-or-test", openrouter_model="test/model",
+                 model_step_timeout_s=0.2, **settings),
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(slow_then_fast)),
+    )
     step = AgentStep(messages=[HumanMessage("Where is the WIC office?")], last_text="Where is the WIC office?")
-    message = await asyncio.wait_for(
-        model.agent_step(step, {"configurable": {"thread_id": "t-1"}}), timeout=3)
+    message = await asyncio.wait_for(model.agent_step(step, {"configurable": {"thread_id": "t-1"}}), timeout=3)
     assert [c["name"] for c in message.tool_calls] == ["update_case", "search_v2"]
-    first, second = seen
+    return seen
+
+
+async def test_a_slow_step_is_tried_again_on_the_next_provider():
+    # Seen live (LangSmith, 2026-11-27): single agent steps of 18 and 31 s on one provider.
+    first, second = await slow_first_step(openrouter_providers="anthropic, amazon-bedrock")
     # The first try is the usual one: sticky to the conversation's provider, its cache warm.
     assert first["session_id"] == "t-1" and "order" not in first["provider"]
     # The retry names one provider and no session, keeping the privacy and latency preferences.
@@ -191,24 +196,5 @@ async def test_a_slow_step_is_tried_again_on_the_next_provider():
 
 
 async def test_with_no_providers_listed_a_slow_step_is_retried_on_the_fastest():
-    import asyncio
-
-    from langchain_core.messages import HumanMessage
-
-    from care_plan_api.models import AgentStep
-
-    seen: list[dict] = []
-
-    async def slow_then_fast(request: httpx.Request) -> httpx.Response:
-        seen.append(json.loads(request.content))
-        if len(seen) == 1:
-            await asyncio.sleep(5)
-        return openrouter(request)
-
-    openrouter.requests = []
-    settings = Settings(_env_file=None, openrouter_api_key="sk-or-test", openrouter_model="test/model",
-                        model_step_timeout_s=0.2)
-    model = OpenRouterModel(settings, http_client=httpx.AsyncClient(transport=httpx.MockTransport(slow_then_fast)))
-    step = AgentStep(messages=[HumanMessage("hi")], last_text="hi")
-    await asyncio.wait_for(model.agent_step(step, {"configurable": {"thread_id": "t-2"}}), timeout=3)
-    assert seen[1]["provider"] == {**PROVIDER, "sort": "latency"} and "session_id" not in seen[1]
+    _, second = await slow_first_step()
+    assert second["provider"] == {**PROVIDER, "sort": "latency"} and "session_id" not in second

@@ -7,7 +7,6 @@ from typing import Any
 from urllib.parse import parse_qsl, quote_plus, urlsplit
 
 from sune import (
-    SearchSignal,
     SENSITIVE_CODES,
     UNKNOWN_NEED,
     CarePlan,
@@ -15,13 +14,14 @@ from sune import (
     CaseNote,
     CodeDetail,
     CodeNote,
-    IntentEcho,
-    Place,
     ContactLine,
+    IntentEcho,
     PhoneLine,
+    Place,
     PlanNeed,
     Resource,
     ResourceDetails,
+    SearchSignal,
     label_of,
     need_label,
     needs_place,
@@ -92,7 +92,7 @@ def params_from_url(url: str, next_page: bool = False) -> SearchParams:
     """The parameters of a search, read back from its URL: the same search again, or its
     next page. Tenant and locale are the client's own and are left out."""
     q = dict(parse_qsl(urlsplit(url).query))
-    split = lambda key: tuple(v for v in q.get(key, "").split(",") if v)  # noqa: E731
+    split = lambda key: tuple(v for v in q.get(key, "").split(",") if v)
     lng_lat = tuple(float(v) for v in q["coords"].split(",")) if q.get("coords") else None
     page = int(q.get("page") or 1)
     return SearchParams(
@@ -242,7 +242,7 @@ def switch_focus(plan: CarePlan, code: str) -> CarePlan:
 
 def advance(plan: CarePlan) -> CarePlan:
     """The person is done with the active need: mark it done and pick the next one."""
-    need = plan.need(plan.focus) if plan.focus else None
+    need = plan.active_need
     if need is not None:
         need.status = "done"
     plan.focus = None
@@ -258,7 +258,7 @@ def advance(plan: CarePlan) -> CarePlan:
 
 def place_gate(plan: CarePlan) -> bool:
     """True when the active need is met near the person and code does not know where yet."""
-    need = plan.need(plan.focus) if plan.focus else None
+    need = plan.active_need
     return bool(
         need is not None
         and need.needs_place
@@ -373,7 +373,7 @@ def _record_address(addresses: Any) -> str | None:
     physical = [a for a in rows if str(a.get("type") or "physical").lower() == "physical"] or rows
     if not physical:
         return None
-    first = sorted(physical, key=lambda a: a.get("rank") if isinstance(a.get("rank"), (int, float)) else 99)[0]
+    first = min(physical, key=lambda a: a.get("rank") if isinstance(a.get("rank"), (int, float)) else 99)
     return _address({
         "address_1": first.get("address_1"), "address_2": first.get("address_2"), "city": first.get("city"),
         "state": first.get("stateProvince"), "postal_code": first.get("postalCode"),

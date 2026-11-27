@@ -13,6 +13,7 @@ import httpx
 
 from .contract import PinsResponse, SearchResponse, is_v2_body
 from .regions import RegionDetail, RegionSearch, region_url, regions_url
+from .request import DEFAULT_LOCALE, SearchParams, build_headers, build_search_url
 from .resources import (
     BATCH_LIMIT,
     ResourceBatch,
@@ -21,7 +22,6 @@ from .resources import (
     resource_headers,
     resource_url,
 )
-from .request import DEFAULT_LOCALE, SearchParams, build_headers, build_search_url
 
 
 class V2Error(Exception):

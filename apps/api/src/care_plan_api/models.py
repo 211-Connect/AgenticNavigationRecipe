@@ -11,19 +11,17 @@ import asyncio
 import json
 import logging
 import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
 from langchain_core.callbacks.manager import adispatch_custom_event
-from dataclasses import dataclass, field
-
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
-
 from sune import case_tool, catalogue_text
 
-from .offline import fixtures_dir
 from .agent_tools import agent_tools
+from .offline import fixtures_dir
 from .prompts import ACK_MAX_TOKENS, ACK_PROMPT, AGENT_PROMPT
 from .settings import Settings
 

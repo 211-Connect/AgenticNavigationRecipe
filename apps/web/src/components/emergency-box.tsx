@@ -8,6 +8,7 @@ import type { Hotline, SafetyOption, ShowEmergencyArgs } from '@care-plan/ui-typ
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useCarePlan } from '@/lib/care-plan-context';
+import { telHref } from '@/lib/details';
 import { cn } from '@/lib/utils';
 
 /**
@@ -24,7 +25,7 @@ export function HotlineNumbers({ hotlines = [], soft = false }: { hotlines?: Hot
         {hotlines.map((line, i) => (
           <a
             key={line.number}
-            href={`tel:${line.number.replace(/[^0-9+]/g, '')}`}
+            href={telHref(line.number)}
             aria-label={`Call ${line.number}, ${line.label}`}
             className={cn(
               'flex min-h-12 items-center justify-center gap-2 rounded-lg px-4 text-base font-semibold no-underline sm:min-h-11 sm:justify-start',

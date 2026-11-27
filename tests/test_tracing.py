@@ -8,14 +8,13 @@ from typing import Any
 
 import httpx
 import pytest
-from langchain_core.callbacks import AsyncCallbackHandler
-from langchain_core.messages import HumanMessage
-from langchain_core.tracers.langchain import LangChainTracer
-
 from care_plan_api import tracing
 from care_plan_api.graph import build_graph
 from care_plan_api.settings import Settings
 from care_plan_api.tracing import LangSmithTracer, NoTracer, build_tracer, traced
+from langchain_core.callbacks import AsyncCallbackHandler
+from langchain_core.messages import HumanMessage
+from langchain_core.tracers.langchain import LangChainTracer
 from v2_client import V2Client
 
 from .support import BASE_URL, TENANT, CountingModel, user_text

@@ -506,7 +506,7 @@ def build_graph(
         return states
 
     async def _ask_place(plan: CarePlan, config: RunnableConfig) -> list[AnyMessage]:
-        need = plan.need(plan.focus or "")
+        need = plan.active_need
         if need is None:
             return []
         stem, note = _place_note(place_kind(need.code), need.label)
@@ -746,7 +746,7 @@ def build_graph(
                     if not target.shown:
                         trigger = "next"
             elif action.type == "show_more":
-                need = plan.need(plan.focus or "")
+                need = plan.active_need
                 if need is not None and need.v2_url:
                     await _show_more(plan, need, v2_calls, state.get("turn", 0))
             else:
@@ -842,7 +842,7 @@ def build_graph(
 
     async def ack(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         plan = plan_of(state)
-        focus = plan.need(plan.focus) if plan.focus else None
+        focus = plan.active_need
         # A short answer ("King County") says nothing of the help: name the need it is for.
         about = f"The help being looked for now: {focus.label}." if focus else None
         try:
@@ -900,7 +900,7 @@ def build_graph(
             lines.append("Case notes (never put these in a query): " + "; ".join(n.text for n in plan.case_notes))
         own = [n for n in plan.needs if n.origin != "v2_inferred" and n.code != UNKNOWN_NEED]
         if own:
-            focus = plan.need(plan.focus) if plan.focus else None
+            focus = plan.active_need
             waiting = [n.label for n in own if n.status == "waiting"]
             done = [n.label for n in own if n.status == "done"]
             lines.append(
@@ -972,7 +972,7 @@ def build_graph(
         ]
         scratch = list(state.get("scratch") or [])
         prompt = [*transcript, HumanMessage(AGENT_NOTES.format(notes=_notes(state, plan))), *scratch]
-        focus = plan.need(plan.focus) if plan.focus else None
+        focus = plan.active_need
         await _activity(config, "thinking",
                         "Reading what you said…" if not scratch else
                         (f"Choosing the best for {focus.label.lower()}…" if focus else "Thinking…"),
@@ -1376,7 +1376,7 @@ def build_graph(
             except ValidationError as error:
                 results[call["id"]] = f"error: {error.errors()[:3]}"
                 continue
-            focus = plan.need(plan.focus) if plan.focus else None
+            focus = plan.active_need
             widened_codes = list(state.get("widened_codes") or [])
             if (args.fit == "none" and focus is not None and focus.code not in widened_codes
                     and searches < SEARCH_LIMIT and not plan.danger):
@@ -1417,7 +1417,6 @@ def build_graph(
                 # so the place gate never fired: ask where now, or nobody ever does.
                 page += await _ask_place(plan, config)
                 place_asked.append(plan.focus or "")
-            focus = plan.need(plan.focus) if plan.focus else None
             refined = ""
             if (args.refine and focus and (focus.shown or focus.nearby) and not plan.danger
                     and focus.code not in refine_offered):

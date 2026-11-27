@@ -20,7 +20,8 @@ the services found. Send it only to an account you are allowed to keep that in.
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable, Protocol
+from collections.abc import Callable
+from typing import Any, Protocol
 
 from langchain_core.callbacks import BaseCallbackHandler
 
@@ -105,7 +106,7 @@ class LangSmithTracer:
         try:
             self._tracer.wait_for_futures()
             self._client.flush()
-        except Exception:  # noqa: BLE001 - a lost trace must never cost the run
+        except Exception:
             log.warning("LangSmith: could not send the last traces", exc_info=True)
 
 
@@ -139,7 +140,7 @@ def build_tracer(settings: Settings) -> Tracer:
         return NoTracer()
     try:
         tracer = factory(settings)
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.warning("Tracing with %s could not start; running without traces.", choice, exc_info=True)
         return NoTracer()
     if tracer is None:

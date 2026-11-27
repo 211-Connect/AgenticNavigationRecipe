@@ -8,6 +8,7 @@ import { Phone, ShieldAlert, X } from 'lucide-react';
 
 import { EmergencyBox } from '@/components/emergency-box';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { telHref } from '@/lib/details';
 
 export type EmergencyAnswer = { picked?: string[]; skipped?: boolean };
 
@@ -86,7 +87,7 @@ function SoftEmergency({ question, busy, onYes, onSkip }: {
         {(question.hotlines ?? []).map((line) => (
           <a
             key={line.number}
-            href={`tel:${line.number.replace(/[^0-9+]/g, '')}`}
+            href={telHref(line.number)}
             aria-label={`Call ${line.number}, ${line.label}`}
             className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2.5 font-semibold text-orange-800 hover:bg-orange-100 md:min-h-8"
           >
