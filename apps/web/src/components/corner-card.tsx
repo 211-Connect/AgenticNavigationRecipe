@@ -28,7 +28,7 @@ export function CornerCard({
       aria-modal="false"
       aria-labelledby={titleId}
       data-testid={testId}
-      className="toast glass fixed inset-x-4 bottom-24 z-30 mx-auto flex max-h-[70dvh] max-w-md flex-col gap-3 overflow-y-auto rounded-2xl p-4 pr-12 shadow-[0_20px_50px_-20px_rgb(30_58_110/0.45)] md:right-6 md:left-auto md:mx-0"
+      className="toast glass-float fixed inset-x-4 bottom-24 z-30 mx-auto flex max-h-[70dvh] max-w-md flex-col gap-3 overflow-y-auto rounded-2xl p-4 pr-12 md:right-6 md:left-auto md:mx-0"
     >
       <button
         type="button"
