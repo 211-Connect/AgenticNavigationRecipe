@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { telHref } from '@/lib/details';
 
 /** One search result as a card shows it. The same shape as the OpenUI `ResourceOption`. */
 export type ResourceOptionData = {
@@ -30,7 +31,6 @@ export type ResourceOptionData = {
   directionsUrl?: string | null;
 };
 
-const telHref = (phone: string) => `tel:${phone.replace(/[^0-9+]/g, '')}`;
 
 type CardProps = {
   resource: ResourceOptionData;

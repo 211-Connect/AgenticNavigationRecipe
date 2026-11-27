@@ -21,7 +21,7 @@ import type { ReactNode } from 'react';
 
 import { buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { detailsOf, hoursLines, phoneLabel, plain, shortDate, telHref } from '@/lib/details';
+import { detailsOf, hoursLines, phoneLabel, phoneText, plain, shortDate, telHref } from '@/lib/details';
 
 function Section({ title, icon, children, testId }: { title: string; icon: ReactNode; children: ReactNode; testId?: string }) {
   return (
@@ -128,7 +128,7 @@ export function ResourceDetailsSheet({
             {d.phones.map((p) => (
               <div key={`${p.type}-${p.number}`} className="flex flex-wrap items-baseline gap-x-2">
                 <span className="w-12 text-xs text-muted-foreground">{phoneLabel(p.type)}</span>
-                {phoneLabel(p.type) === 'Fax' ? <span>{p.number}</span> : <a href={telHref(p.number)} className={linkClass}>{p.number}</a>}
+                {phoneLabel(p.type) === 'Fax' ? <span>{phoneText(p.number)}</span> : <a href={telHref(p.number)} className={linkClass}>{phoneText(p.number)}</a>}
                 {p.description && <span className="text-xs text-muted-foreground">{p.description}</span>}
               </div>
             ))}
@@ -154,7 +154,7 @@ export function ResourceDetailsSheet({
                   {[c.name, c.title].filter(Boolean).join(', ')}
                   {c.email && <span> · <a href={`mailto:${c.email}`} className={linkClass}>{c.email}</a></span>}
                   {(c.phones ?? []).map((p) => (
-                    <span key={p.number}> · <a href={telHref(p.number)} className={linkClass}>{p.number}</a></span>
+                    <span key={p.number}> · <a href={telHref(p.number)} className={linkClass}>{phoneText(p.number)}</a></span>
                   ))}
                 </span>
               </div>

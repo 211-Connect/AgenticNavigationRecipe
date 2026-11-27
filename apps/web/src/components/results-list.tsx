@@ -9,11 +9,11 @@ import { ResourceDetailsSheet } from '@/components/resource-details';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useCarePlan } from '@/lib/care-plan-context';
 import { useHighlight } from '@/lib/highlight';
+import { telHref } from '@/lib/details';
 import { groupsOf, placeOf, type ServiceGroup } from '@/lib/plan';
 import { cn } from '@/lib/utils';
 import { reasonsOf, searchOf, type Reason } from '@/lib/why';
 
-const telHref = (phone: string) => `tel:${phone.replace(/[^0-9+]/g, '')}`;
 /** How long a service the agent just put on the list is marked new. */
 const FRESH_MS = 8000;
 

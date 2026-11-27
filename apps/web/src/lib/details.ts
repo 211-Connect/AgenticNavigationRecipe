@@ -39,7 +39,21 @@ export function shortDate(iso: string | null | undefined): string | null {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 }
 
-export const telHref = (phone: string) => `tel:${phone.replace(/[^0-9+]/g, '')}`;
+/** Where a number's extension starts: ";ext=300" (RFC 3966, as some records hold it), "ext. 300", "x300". */
+const EXTENSION = /\s*(?:;\s*ext\s*=|\bext\.?|\bx)\s*(\d+)\s*$/i;
+
+/** A tel: link. An extension is dialled after a pause (","), never run into the number. */
+export function telHref(phone: string): string {
+  const match = phone.match(EXTENSION);
+  const main = (match ? phone.slice(0, match.index) : phone).replace(/[^0-9+]/g, '');
+  return `tel:${main}${match ? `,${match[1]}` : ''}`;
+}
+
+/** A number as a person reads it: "(509) 324-1995 ext. 300". */
+export function phoneText(phone: string): string {
+  const match = phone.match(EXTENSION);
+  return match ? `${phone.slice(0, match.index).trim()} ext. ${match[1]}` : phone;
+}
 
 const PHONE_TYPES: Record<string, string> = { voice: 'Phone', fax: 'Fax', text: 'Text', sms: 'Text', tty: 'TTY', hotline: 'Hotline' };
 export const phoneLabel = (type: string | null | undefined) => PHONE_TYPES[(type ?? 'voice').toLowerCase()] ?? 'Phone';

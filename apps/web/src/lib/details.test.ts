@@ -1,7 +1,7 @@
 import type { Resource } from '@care-plan/ui-types';
 import { describe, expect, it } from 'vitest';
 
-import { detailsOf, hoursLines, plain, shortDate } from './details';
+import { detailsOf, hoursLines, phoneText, plain, shortDate, telHref } from './details';
 
 const base: Resource = {
   id: 'svc-1',
@@ -19,6 +19,16 @@ describe('details', () => {
     expect(plain('Tu 1-4pm \\nOffice: M-F')).toBe('Tu 1-4pm\nOffice: M-F');
     expect(hoursLines('Monday 11am-4pm;Tuesday 11am-6pm')).toEqual(['Monday 11am-4pm', 'Tuesday 11am-6pm']);
     expect(shortDate('2026-09-01T00:00:00')).toBe('Sep 1, 2026');
+  });
+
+  it('dials an extension after a pause, never as part of the number', () => {
+    // Seen live: a record's "(509) 324-1995;ext=300" dialled 5093241995300.
+    expect(telHref('(509) 324-1995;ext=300')).toBe('tel:5093241995,300');
+    expect(telHref('(509) 324-1995 ext. 300')).toBe('tel:5093241995,300');
+    expect(telHref('1-800-555-0100 x12')).toBe('tel:18005550100,12');
+    expect(telHref('(555) 010-0100')).toBe('tel:5550100100');
+    expect(phoneText('(509) 324-1995;ext=300')).toBe('(509) 324-1995 ext. 300');
+    expect(phoneText('(555) 010-0100')).toBe('(555) 010-0100');
   });
 
   it('falls back to what the search sent when the record was not fetched', () => {

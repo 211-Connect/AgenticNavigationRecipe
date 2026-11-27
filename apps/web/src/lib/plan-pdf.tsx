@@ -9,7 +9,7 @@
 import type { CarePlan, PlanNeed, Resource } from '@care-plan/ui-types';
 import { Document, Link, Page, StyleSheet, Text, View } from '@react-pdf/renderer';
 
-import { detailsOf, hoursLines, phoneLabel, plain, shortDate } from '@/lib/details';
+import { detailsOf, hoursLines, phoneLabel, phoneText, plain, shortDate } from '@/lib/details';
 import { URGENCY_LABELS, splitNeeds } from '@/lib/plan';
 
 /** --brand (hsl 214 84% 36%) and the page's slate greys. */
@@ -114,7 +114,7 @@ function ServiceCard({ resource, n }: { resource: Resource; n: number }) {
           <Fact label="Call">
             {phones.map((p) => (
               <Text key={p.number} style={s.value}>
-                {p.number}
+                {phoneText(p.number)}
                 {p.description ? <Text style={{ color: MUTED }}> {p.description}</Text> : null}
               </Text>
             ))}
