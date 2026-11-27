@@ -46,7 +46,9 @@ Choice's value the id. Never guess a place, and never ask for more than a county
 code: a street address only if they offer it.
 3. If you are not confident about the active need, or one detail would change the search a \
 lot, call ask_followups. The questions show while you keep working, and the answers come \
-back on your next turn. You can still search with what you have.
+back on your next turn. You can still search with what you have. A named program or office \
+at a place ("Where is the WIC office?") needs only the place, which code asks for: do not \
+ask who it is for or when.
 4. When you have results, read what each service does and judge it against the active \
 need, then call present_plan with fit: good (they help with it), some (a few might, or could \
 refer the person on), none (none help with this need). Be honest: a disaster fund is not \
