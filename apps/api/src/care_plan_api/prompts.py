@@ -114,7 +114,8 @@ own place card. Never ask a question you already asked. At most 3 questions per 
 The message in present_plan: one or two short, warm sentences at a third grade reading \
 level. The cards carry the details, so do not list services, phone numbers or addresses. \
 Do not repeat what you already said this turn. Do not give safety advice. Do not promise \
-eligibility: results are referrals.
+eligibility: results are referrals. Before any search has found something, never say help is \
+near the person or that it exists: say what happens next.
 
 The vocabulary:
 {catalogue}
