@@ -78,7 +78,9 @@ async def test_next_need_asks_where_before_a_need_met_at_a_place_and_the_place_i
 
     await s.say("King County")
     lookup, outline = s.calls("place_lookup"), s.calls("place_outline")
-    assert params(lookup[0]["url"]) == {"q": "King County", "limit": "5"}
+    # Two lookups side by side: cities and counties, and every kind.
+    assert sorted((params(c["url"]) for c in lookup), key=str) == sorted(
+        [{"q": "King County", "types": "place,county", "limit": "5"}, {"q": "King County", "limit": "5"}], key=str)
     assert outline[0]["url"].endswith("/v1/internal/regions/county:53033")
     place = s.plan.place
     assert (place.label, place.region) == ("King County, WA", ["county:53033"])
@@ -803,3 +805,13 @@ async def test_the_agent_presents_the_exact_match_and_the_nearby_help_as_two_gro
     await s2.say(MOVING, care_plan=SEATTLE)
     need = s2.plan.need("N-TRN-04")
     assert (need.nearby, need.lead) == ([], "exact")
+
+
+
+async def test_a_city_name_is_a_city_set_at_once_not_five_zip_codes():
+    """"seattle" alone: the typeahead's top five are Seattle ZIP codes, not the city. The
+    city is asked for too, and the words name it exactly, so it is set with no question."""
+    s = Session(model=script("seattle", [call("find_place", words="seattle")], [call("present_plan", message="Seattle it is.")]))
+    await s.say("seattle", care_plan={"needs": []})
+    assert (s.plan.place.label, s.plan.place.region) == ("Seattle, WA", ["place:5363000"])
+    assert s.plan.place.geometry["type"] == "Polygon"

@@ -91,7 +91,7 @@ export function CarePlanCard() {
           <MessageSquare className="size-3.5" aria-hidden="true" />
           Text
         </a>
-        <Button variant="outline" size="sm" onClick={() => printPlan(plan, said)} disabled={added === 0}>
+        <Button variant="outline" size="sm" onClick={() => printPlan(plan, said, session)} disabled={added === 0}>
           <FileDown className="size-3.5" aria-hidden="true" />
           PDF
         </Button>
@@ -105,7 +105,9 @@ export function CarePlanCard() {
           <li key={need.code} className="flex flex-col gap-2 p-3" data-testid="plan-need" data-need={need.code}>
             <div className="flex flex-wrap items-center gap-1.5">
               <h3 className="text-sm font-semibold">{need.label}</h3>
-              <Badge className={urgencyTone(need.urgency)} data-testid="need-urgency">{URGENCY_LABELS[need.urgency ?? 'U-X']}</Badge>
+              {need.urgency && need.urgency !== 'U-X' && (
+                <Badge className={urgencyTone(need.urgency)} data-testid="need-urgency">{URGENCY_LABELS[need.urgency]}</Badge>
+              )}
               {need.status && (
                 <Badge className={need.status === 'active' ? 'border-brand text-brand' : 'font-normal text-muted-foreground'} data-testid="need-status">
                   {STATUS[need.status]}

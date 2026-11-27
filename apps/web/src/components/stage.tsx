@@ -74,6 +74,39 @@ function ActivityTrail({ steps, running }: { steps: Activity[]; running: boolean
   );
 }
 
+/** The trail, then its summary, folding to no height so the space goes to the agent's words. */
+function TrailFold({ steps, running, phase, found, gap }: {
+  steps: Activity[]; running: boolean; phase: 'live' | 'done' | 'gone'; found: boolean; gap: boolean;
+}) {
+  const open = phase === 'live';
+  return (
+    <div className="relative">
+      <div
+        aria-hidden={!open}
+        className={cn(
+          'grid transition-[grid-template-rows,opacity] duration-500 ease-out motion-reduce:transition-none',
+          open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <ActivityTrail steps={steps} running={running} />
+        </div>
+      </div>
+      {/* Only when the run ended on results: a run that ended on a question says nothing here. */}
+      {phase === 'done' && steps.length > 0 && (found || gap) && (
+        <p
+          role="status"
+          data-testid="results-ready"
+          className={cn('fade-out-late flex items-center gap-1.5 text-sm font-medium', gap ? 'text-amber-800' : 'text-brand')}
+        >
+          {gap ? <TriangleAlert className="size-4" aria-hidden="true" /> : <Check className="check-pop size-4" aria-hidden="true" />}
+          {gap ? 'Nothing fits' : 'Results found'}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Ghosts() {
   return (
     <div className="flex flex-col gap-2" aria-hidden="true">
@@ -95,6 +128,21 @@ function Ghosts() {
  */
 export function Stage() {
   const { plan, messages, running, act, activity, trail = [] } = useCarePlan();
+  // The trail while the agent works; when it is done, one "Results found" that fades, and
+  // the agent's own words take the space.
+  const [phase, setPhase] = useState<'live' | 'done' | 'gone'>(running ? 'live' : 'gone');
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    if (running) {
+      setPhase('live');
+    } else if (wasRunning.current) {
+      setPhase('done');
+      const timer = setTimeout(() => setPhase('gone'), 1400);
+      wasRunning.current = running;
+      return () => clearTimeout(timer);
+    }
+    wasRunning.current = running;
+  }, [running]);
   // Once a search had to widen (or found nothing), 211 is offered: once a need, until closed.
   const [closed211, setClosed211] = useState<string[]>([]);
   const { viewed, view } = useView();
@@ -149,8 +197,10 @@ export function Stage() {
     <section id="matched" aria-labelledby="stage-title" className="flex min-h-[60vh] scroll-mt-16 flex-col gap-4 pt-5">
       <header className="flex flex-col gap-1">
         {need ? (
+          // The tab already names the need: the heading is for screen readers, and the line
+          // under the tabs says only where, and whether this need is done or up next.
           <div className="flex flex-wrap items-center gap-2">
-            <h2 id="stage-title" className="text-xl font-semibold text-balance">{need.label}</h2>
+            <h2 id="stage-title" className="sr-only">{need.label}</h2>
             {(plan?.place?.label || plan?.place_declined) && (
               <span className="inline-flex items-center gap-1 text-sm text-muted-foreground" data-testid="stage-place">
                 <MapPin className="size-3.5" aria-hidden="true" />
@@ -167,11 +217,29 @@ export function Stage() {
         ) : (
           <h2 id="stage-title" className="sr-only">The agent</h2>
         )}
-        {/* What the agent did, step by step: live while it works, kept when it is done. */}
-        {(isActive || !need) && <ActivityTrail steps={trail.filter((s) => !need || !s.need_code || s.need_code === need.code)} running={running} />}
+        {/* What the agent did, step by step, while it works. When it is done the trail folds
+            away behind one "Results found", and its words take the space. */}
+        {(isActive || !need) && (
+          <TrailFold
+            steps={trail.filter((s) => !need || !s.need_code || s.need_code === need.code)}
+            running={running}
+            phase={phase}
+            found={count > 0}
+            gap={need ? signalOf(plan, need.code)?.kind === 'service_gap' : false}
+          />
+        )}
         {narration || isActive || !need ? (
           narration ? (
-            <p className="text-sm text-muted-foreground" aria-live="polite" data-testid="narration">{narration.text}</p>
+            <p
+              aria-live="polite"
+              data-testid="narration"
+              className={cn(
+                'transition-[font-size,color] duration-300 motion-reduce:transition-none',
+                running ? 'text-sm text-muted-foreground' : 'text-lg leading-snug font-medium text-foreground text-pretty',
+              )}
+            >
+              {narration.text}
+            </p>
           ) : null
         ) : null}
       </header>

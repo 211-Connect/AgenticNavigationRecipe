@@ -243,6 +243,16 @@ test('a need already covered by a service in the plan is skipped: Next becomes F
   await expect(page.getByTestId('next-need')).toContainText('Finish');
 });
 
+test('when the results come, the steps fold into "Results found", and the agent\'s words take the space', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'The veteran' }).click();
+  await expect(page.getByTestId('results-ready')).toContainText('Results found');
+  await expect(page.getByTestId('results-ready')).toHaveCount(0, { timeout: 4000 });
+  const words = page.getByTestId('narration');
+  await expect(words).toContainText('Thank you for your service');
+  await expect(words).toHaveCSS('font-size', '18px');
+});
+
 test('the ack shows first, before any card, and the reply does not repeat it', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'The veteran' }).click();

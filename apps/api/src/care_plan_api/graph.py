@@ -390,8 +390,9 @@ def build_graph(
             plan.place = Place(label=option.get("name"), region=[place_id])
             return option.get("name")
         calls.append(V2Call(url=region_url_of(place_id), purpose="place_outline", turn=turn).model_dump())
+        label = option.get("name") if option.get("type") == "place" and option.get("name") else region.name
         plan.place = Place(
-            label=region.name,
+            label=label,
             region=[region.id],
             # A Region keeps no point: its centroid is not where the person is (a county's
             # is often in its empty half, and dev's ZIP centroids all share one point), so a
@@ -399,7 +400,7 @@ def build_graph(
             geometry=region.geometry,
             attribution=region.attribution.text if region.attribution else None,
         )
-        return region.name
+        return label
 
     def region_url_of(place_id: str) -> str:
         return region_url(v2.base_url, place_id)
@@ -413,15 +414,28 @@ def build_graph(
         if not looks_like_address(words):
             name, state = split_state(words)
             states = (state,) if state else home_states
-            try:
-                result = await v2.regions(name, states=states, limit=PLACE_OPTIONS)
-                calls.append(V2Call(url=regions_url(v2.base_url, name, (), states, PLACE_OPTIONS),
+
+            async def lookup(types: tuple[str, ...]) -> list[dict[str, Any]]:
+                try:
+                    result = await v2.regions(name, types=types, states=states, limit=PLACE_OPTIONS)
+                except V2Error as error:
+                    calls.append(V2Call(url=error.url, purpose="place_lookup", status=error.status,
+                                        query=name, turn=turn).model_dump())
+                    return []
+                calls.append(V2Call(url=regions_url(v2.base_url, name, types, states, PLACE_OPTIONS),
                                     purpose="place_lookup", query=name, total=len(result.items),
                                     turn=turn).model_dump())
-                found = [_option(r) for r in result.items]
-            except V2Error as error:
-                calls.append(V2Call(url=error.url, purpose="place_lookup", status=error.status,
-                                    query=name, turn=turn).model_dump())
+                return [_option(r) for r in result.items]
+
+            # The typeahead ranks ZIP codes first: "seattle" gives five Seattle ZIP codes and
+            # not the city. Cities and counties are asked for too, side by side, and lead.
+            towns, any_kind = await asyncio.gather(lookup(PLACE_KINDS), lookup(()))
+            seen: set[str] = set()
+            for option in [*towns, *any_kind]:
+                if option["id"] not in seen:
+                    seen.add(option["id"])
+                    found.append(option)
+            found = found[:PLACE_OPTIONS]
             if state:
                 # A state the person named is a bias for ranking; their place is in it.
                 found.sort(key=lambda o: 0 if (o.get("state") or "") == state else 1)
@@ -430,9 +444,26 @@ def build_graph(
                      for p in await geocoder(words)]
         return found
 
+    #: The Region kinds a person names a town by: a city (a Census place) or a county.
+    PLACE_KINDS = ("place", "county")
+
     def _option(region: RegionSummary) -> dict[str, Any]:
-        return {"id": region.id, "name": region.name, "type": region.type, "state": region.state,
+        # A city's name comes without its state ("Seattle"): say it the way people do.
+        name = region.name
+        if region.type == "place" and region.state and "," not in name:
+            name = f"{name}, {region.state}"
+        return {"id": region.id, "name": name, "type": region.type, "state": region.state,
                 "centroid": region.centroid.model_dump() if region.centroid else None}
+
+    def _named(words: str, options: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """The one city or county the words name exactly ("seattle" is Seattle, WA), when only
+        one does. "King County" names two (TX and WA): not this."""
+        name, state = split_state(words)
+        key = " ".join(name.lower().split())
+        exact = [o for o in options if o["type"] in PLACE_KINDS
+                 and " ".join(o["name"].split(",")[0].lower().split()) == key
+                 and (not state or (o.get("state") or "") == state)]
+        return exact[0] if len(exact) == 1 else None
 
     async def _ask_place(plan: CarePlan, config: RunnableConfig) -> list[AnyMessage]:
         need = plan.need(plan.focus or "")
@@ -1043,6 +1074,13 @@ def build_graph(
                 name = await _set_place(plan, found_places[0]["id"], place_options, place_calls, turn)
                 results[call["id"]] = f"set: {name}" if name else "nothing found for that ZIP code"
                 continue
+            town = _named(words, found_places)
+            if town is not None:
+                # The words name one city or county exactly: not ambiguous either.
+                name = await _set_place(plan, town["id"], place_options, place_calls, turn)
+                if name:
+                    results[call["id"]] = f"set: {name}"
+                    continue
             looked_up = looked_up or bool(found_places)
             results[call["id"]] = (
                 "found: " + json.dumps([{"id": o["id"], "name": o["name"]} for o in found_places])
@@ -1215,7 +1253,11 @@ def build_graph(
                 continue
             # Code asks for the place itself, and a question is asked once a conversation.
             asked = {_norm(q["stem"]) for q in followups.values()}
-            kept = [q for q in parsed.questions if not PLACE_QUESTION.search(q.stem) and _norm(q.stem) not in asked]
+            # A question whose answers are places find_place returned is the way to pick one:
+            # it stays, whatever its words.
+            picks = lambda q: bool(q.choices) and all(c.value in place_options for c in q.choices)  # noqa: E731
+            kept = [q for q in parsed.questions
+                    if (picks(q) or not PLACE_QUESTION.search(q.stem)) and _norm(q.stem) not in asked]
             if not kept:
                 results[call["id"]] = ("dropped, nothing was shown: code asks for the place itself, "
                                        "and a question already asked is never asked again")

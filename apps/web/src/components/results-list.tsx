@@ -402,7 +402,10 @@ export function SearchLine({ need, count }: { need: PlanNeed; count?: number }) 
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <Search className="size-3.5 shrink-0" aria-hidden="true" />
         {facts.query && <span className="font-medium text-foreground" data-testid="results-query">{facts.query}</span>}
-        <span className="before:mr-2 before:content-['·']" title={`Urgency ${facts.urgency}`}>{facts.urgencyLabel}</span>
+        {/* Urgency only when the person said it: "not yet known" tells them nothing. */}
+        {facts.urgency !== 'U-X' && (
+          <span className="before:mr-2 before:content-['·']" title={`Urgency ${facts.urgency}`}>{facts.urgencyLabel}</span>
+        )}
         {facts.total != null && (
           <span
             className="tabular-nums before:mr-2 before:content-['·']"

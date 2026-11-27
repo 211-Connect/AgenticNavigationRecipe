@@ -118,36 +118,20 @@ function resourceLines(resource: Resource): string[] {
   ];
 }
 
-/** How SUNE read the conversation, as lines: each need with its codes and V2's echo, then the person. */
-export function suneLines(plan: CarePlan | undefined): string[] {
-  const { own } = splitNeeds(plan);
-  const echo = (e?: { source: string; state: string; confidence?: number | null } | null) =>
-    e ? ` (${e.source}, ${e.state}${typeof e.confidence === 'number' ? `, ${Math.round(e.confidence * 100)}%` : ''})` : '';
-  const lines = own.map((n) => `${n.label}: ${n.code} · ${n.urgency ?? 'U-X'} ${URGENCY_LABELS[n.urgency ?? 'U-X']}${echo(n.intent)}`);
-  const stance = [plan?.stance_relationship, plan?.stance_direction].filter(Boolean) as { code: string; label: string }[];
-  if (stance.length) lines.push(`Who is asking: ${stance.map((s) => `${s.label} (${s.code})`).join(', ')}`);
-  for (const c of plan?.characteristics ?? []) lines.push(`${c.label}${c.value ? `: ${c.value}` : ''} (${c.code})`);
-  if (plan?.place?.label) lines.push(`Area: ${plan.place.label}${plan.place.region?.length ? ` (${plan.place.region.join(', ')})` : ''}`);
-  return lines;
-}
-
 /** The plan as plain text, for sharing. `said`: the person's words, to open it with. */
 export function planAsText(plan: CarePlan | undefined, said: string[] = [], session?: string | null): string {
   const { own } = splitNeeds(plan);
   if (own.length === 0) return 'Care plan: nothing added yet.';
   const lines = ['Care plan', ''];
-  if (said.length) {
-    lines.push('The ask', ...said.map((s) => `  "${s}"`), '');
-    lines.push('How SUNE read it', ...suneLines(plan).map((l) => `  ${l}`), '');
-  }
+  if (said.length) lines.push('The ask', ...said.map((s) => `  "${s}"`), '');
   for (const need of own) {
-    lines.push(`${need.label} - ${URGENCY_LABELS[need.urgency ?? 'U-X']}`);
+    lines.push(need.urgency && need.urgency !== 'U-X' ? `${need.label} - ${URGENCY_LABELS[need.urgency]}` : need.label);
     const resources = need.resources ?? [];
     if (resources.length === 0) lines.push('  (no service added yet)');
     for (const resource of resources) lines.push(...resourceLines(resource));
     lines.push('');
   }
-  if (session) lines.push(`To go on with a person, call 211 and give this session ID: ${session}`, '');
+  if (session) lines.push(`You can always call 211 and give them this session ID (${session}) to skip the line and get follow-up help with securing this.`, '');
   lines.push('These are referrals, not eligibility decisions. Call first to confirm.');
   return lines.join('\n');
 }

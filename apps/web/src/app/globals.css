@@ -126,6 +126,12 @@ body {
 .toast { animation: toast-in 220ms cubic-bezier(0.22, 1, 0.36, 1); }
 .count-pop { animation: count-pop 420ms cubic-bezier(0.22, 1, 0.36, 1); }
 
+/* "Results found": the check pops in, the line holds, then fades as the trail folds away. */
+@keyframes check-pop { 0% { transform: scale(0.4); opacity: 0; } 60% { transform: scale(1.2); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes fade-out-late { 0%, 65% { opacity: 1; } 100% { opacity: 0; } }
+.check-pop { animation: check-pop 380ms cubic-bezier(0.22, 1, 0.36, 1); }
+.fade-out-late { animation: fade-out-late 1400ms ease-out forwards; }
+
 /* Loading, on glass: a cool tint with a slow highlight passing over it, not a flat grey. */
 @keyframes shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
 .skeleton {
@@ -135,5 +141,5 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dialog-overlay, .dialog-sheet, .dialog-modal, .toast, .count-pop, .skeleton { animation: none !important; }
+  .dialog-overlay, .dialog-sheet, .dialog-modal, .toast, .count-pop, .skeleton, .check-pop, .fade-out-late { animation: none !important; }
 }

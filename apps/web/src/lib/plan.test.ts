@@ -58,3 +58,20 @@ describe('the generated types', () => {
     expect(() => execFileSync('node', ['generate.mjs', '--check'], { cwd: dir, stdio: 'pipe' })).not.toThrow();
   });
 });
+
+describe('the shared plan', () => {
+  it('keeps the ask and the services, leaves the SUNE reading out, and offers 211 with the session id', () => {
+    const plan = {
+      needs: [{ code: 'N-FOD-02', label: 'Food Stamps and WIC', origin: 'model' as const,
+                resources: [{ id: 'w', name: 'WIC Clinic', phone: '(555) 010-020' }] }],
+      characteristics: [{ code: 'E-PREG', label: 'Pregnancy' }],
+      stance_direction: { code: 'S-DIR-SEEK', label: 'Seeking help' },
+    };
+    const text = planAsText(plan, ['Where is the WIC office?'], '5E10-5C9F');
+    expect(text).toContain('"Where is the WIC office?"');
+    expect(text).toContain('WIC Clinic');
+    expect(text).not.toContain('How SUNE read it');
+    expect(text).not.toContain('E-PREG');
+    expect(text).toContain('You can always call 211 and give them this session ID (5E10-5C9F) to skip the line');
+  });
+});
