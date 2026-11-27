@@ -458,15 +458,29 @@ def build_graph(
         return {"id": region.id, "name": name, "type": region.type, "state": region.state,
                 "centroid": region.centroid.model_dump() if region.centroid else None}
 
-    def _named(words: str, options: list[dict[str, Any]]) -> dict[str, Any] | None:
+    def _named(words: str, options: list[dict[str, Any]], plan: CarePlan | None = None) -> dict[str, Any] | None:
         """The one city or county the words name exactly ("seattle" is Seattle, WA), when only
-        one does. "King County" names two (TX and WA): not this."""
+        one does. "King County" names two (TX and WA): then the one in the home states, or in
+        the state every service found so far is in, if exactly one is; else none."""
         name, state = split_state(words)
         key = " ".join(name.lower().split())
         exact = [o for o in options if o["type"] in PLACE_KINDS
                  and " ".join(o["name"].split(",")[0].lower().split()) == key
                  and (not state or (o.get("state") or "") == state)]
+        if len(exact) > 1 and not state:
+            known = set(home_states) or _found_states(plan)
+            exact = [o for o in exact if (o.get("state") or "") in known]
         return exact[0] if len(exact) == 1 else None
+
+    def _found_states(plan: CarePlan | None) -> set[str]:
+        """The states of the services found in this conversation ("..., Seattle, WA 98104")."""
+        states: set[str] = set()
+        for need in plan.needs if plan else []:
+            for c in need.candidates:
+                match = re.search(r",\s*([A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?\s*$", c.address or "")
+                if match:
+                    states.add(match.group(1))
+        return states
 
     async def _ask_place(plan: CarePlan, config: RunnableConfig) -> list[AnyMessage]:
         need = plan.need(plan.focus or "")
@@ -1102,7 +1116,7 @@ def build_graph(
                 name = await _set_place(plan, found_places[0]["id"], place_options, place_calls, turn)
                 results[call["id"]] = f"set: {name}" if name else "nothing found for that ZIP code"
                 continue
-            town = _named(words, found_places)
+            town = _named(words, found_places, plan)
             if town is not None:
                 # The words name one city or county exactly: not ambiguous either.
                 name = await _set_place(plan, town["id"], place_options, place_calls, turn)

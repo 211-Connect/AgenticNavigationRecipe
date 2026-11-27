@@ -192,6 +192,21 @@ async def test_a_plan_presented_without_a_search_still_asks_where():
     assert "N-FOD-02" in (await s.state())["place_asked"]
 
 
+async def test_a_county_name_two_states_share_is_the_one_the_services_are_in():
+    # Seen live (LangSmith, 2026-11-27, twice): "King County" matched King County, TX and WA,
+    # and the agent asked "Which King County?" though every service found was in WA.
+    turns = [dict(t) for t in SCENARIOS["veteran"]["turns"]]
+    turns[2] = {"user": "King County", "focus": "N-WRK-01",
+                "steps": [[call("find_place", words="King County")],
+                          [call("present_plan", message="Here is job help in King County.")]]}
+    s = Session(CountingModel({"veteran": {"turns": turns}}))
+    await s.say(user_text("veteran"))
+    await s.next_need()
+    await s.say("King County")
+    assert s.plan.place is not None and s.plan.place.region == ["county:53033"]
+    assert s.tool_calls("ask_followups") == []
+
+
 async def test_a_new_need_said_later_becomes_the_active_one():
     s = Session()
     await s.say(user_text("veteran"))
