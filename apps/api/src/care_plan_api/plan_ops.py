@@ -17,13 +17,16 @@ from sune import (
     CodeNote,
     IntentEcho,
     Place,
+    ContactLine,
+    PhoneLine,
     PlanNeed,
     Resource,
+    ResourceDetails,
     label_of,
     need_label,
     needs_place,
 )
-from v2_client import Answer, Hit, SearchParams, SearchResponse
+from v2_client import Answer, Hit, ResourceRecord, SearchParams, SearchResponse
 
 from .contract import Action
 
@@ -309,6 +312,7 @@ def resource_from_hit(hit: Hit, origin: tuple[float, float] | None = None) -> Re
     key_parts = [" ".join(str(p or "").lower().split()) for p in (service.get("name"), organization)]
     return Resource(
         id=hit.id,
+        service_at_location_id=src.get("service_at_location_id"),
         name=src.get("name") or service.get("name") or "Service",
         organization=organization,
         description=src.get("summary") or src.get("description") or service.get("description"),
@@ -333,6 +337,121 @@ def resource_from_hit(hit: Hit, origin: tuple[float, float] | None = None) -> Re
             else None
         ),
     )
+
+
+def _text(value: Any) -> str | None:
+    """A record's text, trimmed; blank, "n/a" and non-text values are None."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    return text if text and text.lower() not in ("n/a", "na", "none listed") else None
+
+
+def _texts(values: Any) -> list[str]:
+    out: list[str] = []
+    for value in values if isinstance(values, list) else []:
+        if isinstance(value, dict):
+            value = value.get("name") or value.get("document") or value.get("value")
+        text = _text(value)
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def _phones(values: Any) -> list[PhoneLine]:
+    lines: list[PhoneLine] = []
+    rows = [v for v in values if isinstance(v, dict)] if isinstance(values, list) else []
+    for row in sorted(rows, key=lambda r: r.get("rank") if isinstance(r.get("rank"), (int, float)) else 99):
+        number = _text(row.get("number"))
+        if number and all(p.number != number or p.type != row.get("type") for p in lines):
+            lines.append(PhoneLine(number=number, type=_text(row.get("type")), description=_text(row.get("description"))))
+    return lines
+
+
+def _record_address(addresses: Any) -> str | None:
+    rows = [a for a in addresses if isinstance(a, dict)] if isinstance(addresses, list) else []
+    physical = [a for a in rows if str(a.get("type") or "physical").lower() == "physical"] or rows
+    if not physical:
+        return None
+    first = sorted(physical, key=lambda a: a.get("rank") if isinstance(a.get("rank"), (int, float)) else 99)[0]
+    return _address({
+        "address_1": first.get("address_1"), "address_2": first.get("address_2"), "city": first.get("city"),
+        "state": first.get("stateProvince"), "postal_code": first.get("postalCode"),
+    })
+
+
+def details_from_record(record: ResourceRecord, page_url: str | None = None) -> ResourceDetails:
+    """The details view's data from a resource record, the way Norse's resource page reads it
+    (Norse `resource-service.ts`): the translation first, then the record's own fields."""
+    raw = record.model_dump(by_alias=True)
+    t = record.translation or {}
+    area = t.get("serviceAreaDescription") or raw.get("serviceAreaName")
+    if not area and isinstance(raw.get("serviceArea"), dict):
+        area = ", ".join(_texts(raw["serviceArea"].get("description"))) or None
+    contacts = []
+    for c in (t.get("contacts") or raw.get("contacts") or []):
+        if not isinstance(c, dict):
+            continue
+        line = ContactLine(name=_text(c.get("name")), title=_text(c.get("title")),
+                           email=_text(c.get("email")), phones=_phones(c.get("phones")))
+        if line.name or line.email or line.phones:
+            contacts.append(line)
+    return ResourceDetails(
+        service_name=_text(t.get("serviceName")),
+        alert=_text(t.get("alert")),
+        description=_text(t.get("serviceDescription")) or _text(t.get("serviceSummary")),
+        eligibility=_text(t.get("eligibilities")),
+        application_process=_text(t.get("applicationProcess")),
+        required_documents=_texts(t.get("requiredDocuments")),
+        fees=_text(t.get("fees")),
+        hours=_text(t.get("hours")) or _text(t.get("hoursDescription")),
+        languages=_texts(t.get("languages")) or _texts(raw.get("languages")),
+        interpretation_services=_text(t.get("interpretationServices")),
+        accessibility=_text(t.get("accessibility")),
+        transportation=_text(t.get("transportation")),
+        service_area=_text(area),
+        phones=_phones(t.get("phoneNumbers") or raw.get("phoneNumbers")),
+        contacts=contacts,
+        email=_text(raw.get("email")),
+        website=_text(raw.get("website")),
+        address=_record_address(raw.get("addresses")),
+        location_name=_text(raw.get("locationName")),
+        organization_name=_text(raw.get("organizationName")),
+        organization_description=_text(t.get("organizationDescription")),
+        organization_url=_text(raw.get("organizationUrl")),
+        categories=_texts(t.get("taxonomies")),
+        last_assured=_text(raw.get("lastAssuredDate")),
+        attribution=_text(raw.get("attribution")),
+        page_url=page_url,
+    )
+
+
+def detail_key(resource: Resource) -> str:
+    """The id the resource endpoints know a service by."""
+    return resource.service_at_location_id or resource.id
+
+
+def missing_details(plan: CarePlan, ids: list[str]) -> list[str]:
+    """The record ids still to fetch for these listed services, in order."""
+    wanted = set(ids)
+    keys: list[str] = []
+    for need in plan.needs:
+        for c in need.candidates:
+            if c.id in wanted and c.details is None and detail_key(c) not in keys:
+                keys.append(detail_key(c))
+    return keys
+
+
+def attach_details(plan: CarePlan, details: dict[str, ResourceDetails]) -> int:
+    """Put fetched records on every copy of their service: candidates and added ones."""
+    count = 0
+    for need in plan.needs:
+        for r in [*need.candidates, *need.resources]:
+            found = details.get(detail_key(r))
+            if found is not None and r.details is None:
+                r.details = found
+                count += 1
+    return count
 
 
 def file_results(
@@ -360,6 +479,10 @@ def file_results(
         covering = [h for h in hits if h.matched_needs and code in h.matched_needs]
         chosen = covering or hits
         candidates = [resource_from_hit(h, origin) for h in chosen[:MAX_CANDIDATES]]
+        # A record already fetched stays with its service when a new search finds it again.
+        fetched = {c.id: c.details for c in need.candidates if c.details is not None}
+        for c in candidates:
+            c.details = fetched.get(c.id)
         if [c.id for c in candidates] != [c.id for c in need.candidates[: len(candidates)]] or need.v2_url != url:
             changed.append(code)
         # A new search adds to the pool, newest first; it does not wipe what was found.

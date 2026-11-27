@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     )
     #: Postal codes the place typeahead ranks first ("WA" or "WA,OR"): a bias, not a filter.
     v2_home_states: str = ""
+    #: The 211's own page for one resource, with `{id}` for the record id, such as
+    #: "https://wa211.org/en/search/{id}". Set, the details view links to it.
+    resource_page_url: str = ""
     result_limit: int = 10
     #: Questions per person, not counting the emergency question. Matches Norse's guide.
     question_limit: int = 3

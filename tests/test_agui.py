@@ -83,7 +83,8 @@ async def test_a_turn_is_a_stream_of_agui_events():
     # The care plan and the V2 URLs travel as shared state.
     final = [e for e in events if e["type"] == "STATE_SNAPSHOT"][-1]["snapshot"]
     assert [n["code"] for n in final["care_plan"]["needs"]] == ["N-HOU-02", "N-WRK-01"]
-    assert [c["purpose"] for c in final["v2_calls"]] == ["emergency_check", "search"]
+    # The listed services' full records come in one more call, after the search.
+    assert [c["purpose"] for c in final["v2_calls"]] == ["emergency_check", "search", "resource_details"]
 
 
 async def test_state_snapshots_carry_the_shared_state_and_no_bookkeeping():

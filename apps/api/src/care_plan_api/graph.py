@@ -126,6 +126,9 @@ from .plan_ops import (
     advance,
     apply_action,
     apply_update,
+    attach_details,
+    details_from_record,
+    missing_details,
     GENERAL_NEEDS,
     SHOW_MORE,
     broader_need,
@@ -639,6 +642,25 @@ def build_graph(
             need.candidates = [c for c in need.candidates if c.id not in rejected] + [c for c in need.candidates if c.id in rejected]
         return [s for name in ("need", "area") for s in outcome.get(name, ([], False))[0]]
 
+    async def _details(plan: CarePlan, ids: list[str], turn: int) -> V2Call | None:
+        """The full records of the services just listed, in one call, so a card's Details shows
+        what Norse's resource page shows. Only those: the rest of the pool is never fetched.
+        A failed fetch costs nothing but the details; the card keeps what the search sent."""
+        keys = missing_details(plan, ids)
+        if not keys:
+            return None
+        try:
+            batch = await v2.resources(keys)
+        except V2Error as error:
+            return V2Call(url=error.url, purpose="resource_details", status=error.status, turn=turn)
+        page = settings.resource_page_url
+        details = {
+            key: details_from_record(record, page.replace("{id}", key) if page else None)
+            for key, record in batch.data.items()
+        }
+        attach_details(plan, details)
+        return V2Call(url=v2.resources_url(), purpose="resource_details", total=len(details), turn=turn)
+
     async def _show_more(plan: CarePlan, need: PlanNeed, calls: list[dict[str, Any]], turn: int) -> None:
         """The next page of the need's last search, same parameters: what is new joins the end
         of its list, so nothing already there moves."""
@@ -657,6 +679,9 @@ def build_graph(
         calls.append(V2Call(url=result.url, purpose="search", urgency=params.urgency, needs=[need.code],
                             query=params.query, total=total_of(response), weak_match=response.weak_match,
                             turn=turn).model_dump())
+        fetched = await _details(plan, fresh[:SHOW_MORE], turn)
+        if fetched is not None:
+            calls.append(fetched.model_dump())
 
     # ---- route: what arrived ----
 
@@ -944,7 +969,7 @@ def build_graph(
 
     async def _present(plan: CarePlan, ids: list[str] | None, found: list[str], calls: list[V2Call],
                        config: RunnableConfig, nearby: list[str] | None = None,
-                       lead: str = "exact") -> tuple[list[AnyMessage], list[str]]:
+                       lead: str = "exact", turn: int = 0) -> tuple[list[AnyMessage], list[str]]:
         """Draw the cards. Every service shown is one V2 sent: an id from nowhere is dropped.
         `nearby`: a second group, near the person and more general (after a widened search)."""
         known = {c.id for n in plan.needs for c in n.candidates}
@@ -971,6 +996,9 @@ def build_graph(
                 continue
             need.shown, need.nearby = order, near
             need.lead = "nearby" if lead == "nearby" and near else "exact"  # type: ignore[assignment]
+            fetched = await _details(plan, [*order, *near], turn)
+            if fetched is not None:
+                calls.append(fetched)
             by_id = {c.id: c for c in need.candidates}
             resources = [by_id[i] for i in [*order, *near]]
             call = next((c for c in reversed(calls) if c.url == need.v2_url), None)
@@ -1326,7 +1354,7 @@ def build_graph(
                         place=plan.place.label if plan.place else None,
                         steps=widened_steps.get(focus.code) or prior_steps(plan, focus.code),
                         query=focus.query, url=focus.v2_url, judged_by="agent", turn=turn))
-            cards, dropped = await _present(plan, args.service_ids, found, v2_calls, config, args.nearby_ids, args.lead)
+            cards, dropped = await _present(plan, args.service_ids, found, v2_calls, config, args.nearby_ids, args.lead, turn)
             page += cards
             page.append(await _say(_safe_message(args.message, FALLBACK_MESSAGE), config))
             presented = True
@@ -1367,10 +1395,10 @@ def build_graph(
         plan = plan_of(state)
         found = list(state.get("found") or [])
         calls = [V2Call.model_validate(c) for c in state.get("v2_calls") or []]
-        cards, _ = await _present(plan, None, found, calls, config)
+        cards, _ = await _present(plan, None, found, calls, config, turn=state.get("turn", 0))
         text = FALLBACK_MESSAGE if cards or found else NOTHING_MESSAGE
         return {"messages": [*cards, await _say(text, config)], "presented": True,
-                "care_plan": plan.model_dump()}
+                "care_plan": plan.model_dump(), "v2_calls": [c.model_dump() for c in calls]}
 
     builder = StateGraph(AgentState, output_schema=SharedOutput)
     builder.add_node("route", route)

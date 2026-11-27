@@ -71,15 +71,73 @@ EMPTY_BODY: dict[str, Any] = {
 }
 
 
+def record_of(source: dict[str, Any]) -> dict[str, Any]:
+    """A resource record (`POST /resource/batch`) made from a recorded hit's `_source`, so
+    the details view works offline. The recorded hits are all there is to go on."""
+    service = source.get("service") or {}
+    location = source.get("location") or {}
+    physical = location.get("physical_address") or {}
+    organization = source.get("organization") or {}
+    sal = source.get("service_at_location_id") or source.get("id")
+    return {
+        "_id": sal,
+        "serviceAtLocationId": sal,
+        "displayName": source.get("name"),
+        "organizationName": organization.get("name"),
+        "locationName": location.get("name"),
+        "email": source.get("email"),
+        "website": source.get("url"),
+        "attribution": source.get("attribution"),
+        "phoneNumbers": [{"number": source["phone"], "rank": 1, "type": "voice"}] if source.get("phone") else [],
+        "addresses": [{
+            "address_1": physical.get("address_1"), "address_2": physical.get("address_2"),
+            "city": physical.get("city"), "stateProvince": physical.get("state"),
+            "postalCode": physical.get("postal_code"), "rank": 1, "type": "physical",
+        }] if physical.get("address_1") else [],
+        "translation": {
+            "serviceName": service.get("name"),
+            "serviceDescription": source.get("description") or service.get("description"),
+            "hours": source.get("schedule"),
+            "eligibilities": service.get("eligibility"),
+            "applicationProcess": service.get("application_process"),
+            "alert": service.get("alert"),
+            "organizationDescription": organization.get("description"),
+            "taxonomies": [{"name": n} for n in (source.get("taxonomy_names") or {}).values() if isinstance(n, str)],
+        },
+    }
+
+
+def records_of(fixtures: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Every recorded hit, as a resource record keyed by its service-at-location id."""
+    out: dict[str, dict[str, Any]] = {}
+    for fixture in fixtures.values():
+        hits = (((fixture.get("body") or {}).get("search") or {}).get("hits") or {}).get("hits") or []
+        for hit in hits:
+            source = hit.get("_source") or {}
+            key = source.get("service_at_location_id") or hit.get("_id")
+            if key and key not in out:
+                out[key] = record_of(source)
+    return out
+
+
 def replay(
     fixtures: dict[str, dict[str, Any]] | None = None, strict: bool = True
 ) -> Callable[[httpx.Request], httpx.Response]:
     """A request handler. `strict`: an unknown call raises, so a test names the missing fixture."""
     loaded = fixtures if fixtures is not None else load_fixtures()
     regions = load_region_fixtures()
+    records = records_of(loaded)
 
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
+        if urlsplit(url).path.endswith("/resource/batch"):
+            ids = json.loads(request.content or b"{}").get("ids") or []
+            return httpx.Response(200, json={
+                "data": {i: records[i] for i in ids if i in records},
+                "errors": [{"id": i, "reason": "Not found", "statusCode": 404} for i in ids if i not in records],
+                "meta": {"requested": len(ids), "successful": sum(i in records for i in ids),
+                         "failed": sum(i not in records for i in ids)},
+            })
         if "/regions" in urlsplit(url).path:
             found = find_region(regions, url)
             if found is None:

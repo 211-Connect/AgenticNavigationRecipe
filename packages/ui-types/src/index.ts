@@ -155,6 +155,7 @@ export interface Resource {
   attribution?: string | null;
   coords?: [number, number] | null;
   description?: string | null;
+  details?: ResourceDetails | null;
   directions_url?: string | null;
   distance_miles?: number | null;
   email?: string | null;
@@ -169,9 +170,67 @@ export interface Resource {
   organization?: string | null;
   phone?: string | null;
   schedule?: string | null;
+  service_at_location_id?: string | null;
   service_key?: string | null;
   virtual?: boolean;
   website?: string | null;
+}
+/**
+ * The full record behind a hit, as Norse's resource page shows it.
+ *
+ * Fetched from `POST /resource/batch` (Norse-API), only for the services the agent put
+ * on the person's list, so the search itself stays one call. Every value is the record's
+ * own text; nothing here is written by the model.
+ *
+ * This interface was referenced by `UiContract`'s JSON-Schema
+ * via the `definition` "ResourceDetails".
+ */
+export interface ResourceDetails {
+  accessibility?: string | null;
+  address?: string | null;
+  alert?: string | null;
+  application_process?: string | null;
+  attribution?: string | null;
+  categories?: string[];
+  contacts?: ContactLine[];
+  description?: string | null;
+  eligibility?: string | null;
+  email?: string | null;
+  fees?: string | null;
+  hours?: string | null;
+  interpretation_services?: string | null;
+  languages?: string[];
+  last_assured?: string | null;
+  location_name?: string | null;
+  organization_description?: string | null;
+  organization_name?: string | null;
+  organization_url?: string | null;
+  page_url?: string | null;
+  phones?: PhoneLine[];
+  required_documents?: string[];
+  service_area?: string | null;
+  service_name?: string | null;
+  transportation?: string | null;
+  website?: string | null;
+}
+/**
+ * This interface was referenced by `UiContract`'s JSON-Schema
+ * via the `definition` "ContactLine".
+ */
+export interface ContactLine {
+  email?: string | null;
+  name?: string | null;
+  phones?: PhoneLine[];
+  title?: string | null;
+}
+/**
+ * This interface was referenced by `UiContract`'s JSON-Schema
+ * via the `definition` "PhoneLine".
+ */
+export interface PhoneLine {
+  description?: string | null;
+  number: string;
+  type?: string | null;
 }
 /**
  * The agent state the page shares. The page writes only `actions` and `taps`.
@@ -329,7 +388,7 @@ export interface Tap {
  */
 export interface V2Call {
   needs?: string[];
-  purpose: 'search' | 'emergency_check' | 'place_lookup' | 'place_outline';
+  purpose: 'search' | 'emergency_check' | 'place_lookup' | 'place_outline' | 'resource_details';
   query?: string | null;
   status?: number;
   total?: number | null;

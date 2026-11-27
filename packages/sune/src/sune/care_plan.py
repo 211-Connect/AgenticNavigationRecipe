@@ -56,10 +56,66 @@ class IntentEcho(BaseModel):
     confidence: float | None = None
 
 
+class PhoneLine(BaseModel):
+    number: str
+    #: `voice`, `fax`, `text`, `tty`, as the record says.
+    type: str | None = None
+    description: str | None = None
+
+
+class ContactLine(BaseModel):
+    name: str | None = None
+    title: str | None = None
+    email: str | None = None
+    phones: list[PhoneLine] = Field(default_factory=list)
+
+
+class ResourceDetails(BaseModel):
+    """The full record behind a hit, as Norse's resource page shows it.
+
+    Fetched from `POST /resource/batch` (Norse-API), only for the services the agent put
+    on the person's list, so the search itself stays one call. Every value is the record's
+    own text; nothing here is written by the model.
+    """
+
+    service_name: str | None = None
+    #: A notice the provider posted ("We are closed this week").
+    alert: str | None = None
+    description: str | None = None
+    eligibility: str | None = None
+    application_process: str | None = None
+    required_documents: list[str] = Field(default_factory=list)
+    fees: str | None = None
+    hours: str | None = None
+    languages: list[str] = Field(default_factory=list)
+    interpretation_services: str | None = None
+    accessibility: str | None = None
+    transportation: str | None = None
+    service_area: str | None = None
+    phones: list[PhoneLine] = Field(default_factory=list)
+    contacts: list[ContactLine] = Field(default_factory=list)
+    email: str | None = None
+    website: str | None = None
+    address: str | None = None
+    location_name: str | None = None
+    organization_name: str | None = None
+    organization_description: str | None = None
+    organization_url: str | None = None
+    #: Taxonomy names ("Food Pantries").
+    categories: list[str] = Field(default_factory=list)
+    #: When the 211 last confirmed the record, as the API sent it (an ISO date).
+    last_assured: str | None = None
+    attribution: str | None = None
+    #: The record on the 211's own resource page, when RESOURCE_PAGE_URL is set.
+    page_url: str | None = None
+
+
 class Resource(BaseModel):
     """One service at one location, as a card shows it. Built from a V2 hit's `_source`."""
 
     id: str
+    #: The id the resource endpoints know it by (a hit's `_id` is the service id).
+    service_at_location_id: str | None = None
     name: str
     organization: str | None = None
     description: str | None = None
@@ -92,6 +148,9 @@ class Resource(BaseModel):
     found_by: Literal["area", "need"] | None = None
     #: Opens Google Maps directions. Built by the agent; it never goes back through it.
     directions_url: str | None = None
+    #: The full record, fetched once the agent lists the service. None until then, or when
+    #: the fetch failed: the card then shows what the search sent.
+    details: ResourceDetails | None = None
 
 
 class PlanNeed(BaseModel):
@@ -138,7 +197,8 @@ class V2Call(BaseModel):
 
     url: str
     #: `place_lookup` is the Regions typeahead, `place_outline` one Region's GeoJSON.
-    purpose: Literal["search", "emergency_check", "place_lookup", "place_outline"]
+    #: `resource_details` is the batch fetch of the listed services' full records.
+    purpose: Literal["search", "emergency_check", "place_lookup", "place_outline", "resource_details"]
     status: int = 200
     urgency: str | None = None
     needs: list[str] = Field(default_factory=list)

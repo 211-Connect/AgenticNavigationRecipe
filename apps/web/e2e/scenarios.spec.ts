@@ -172,6 +172,28 @@ test('the count is what the agent kept, and paging shows only when there is more
   await expect(page.getByTestId('pager')).toHaveCount(0);
 });
 
+test('Details shows the full record of a listed service, from the list and from the plan', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'The veteran' }).click();
+  const first = page.getByTestId('result').first();
+  await first.getByTestId('result-open').click();
+  await first.getByTestId('result-more').click();
+  const details = page.getByTestId('resource-details');
+  await expect(details).toBeVisible();
+  await expect(details).toContainText('Veterans Housing and Employment Program');
+  await expect(details).toContainText('Source: Washington 211');
+  // The record was fetched for the listed services (offline: built from the recorded hits).
+  await expect(details.getByTestId('details-partial')).toHaveCount(0);
+  await expect(details.getByRole('link', { name: 'Call' })).toHaveAttribute('href', /^tel:\d+/);
+  // Add from the sheet, then open the same record from the plan.
+  await details.getByTestId('result-add').click();
+  await expect(details).toHaveCount(0);
+  const sheet = page.getByTestId('care-plan-sheet');
+  await expect(sheet).toBeVisible();
+  await sheet.getByTestId('plan-resource-details').first().click();
+  await expect(page.getByTestId('resource-details')).toContainText('Veterans Housing and Employment Program');
+});
+
 test('the plan shares by email, text or PDF, and a second add says so with Undo', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'The veteran' }).click();
@@ -182,6 +204,10 @@ test('the plan shares by email, text or PDF, and a second add says so with Undo'
   await expect(share.getByRole('link', { name: 'Email' })).toHaveAttribute('href', /^mailto:\?subject=Care%20plan&body=.*Veterans%20Housing/);
   await expect(share.getByRole('link', { name: 'Text' })).toHaveAttribute('href', /^sms:\?&body=/);
   await expect(share.getByRole('button', { name: 'PDF' })).toBeEnabled();
+  // The PDF is made in the browser and saved: no print dialog, nothing sent.
+  const download = page.waitForEvent('download');
+  await share.getByRole('button', { name: 'PDF' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^care-plan-\d{4}-\d{2}-\d{2}\.pdf$/);
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   // The second add does not open the plan: a note says what was added, with Undo.

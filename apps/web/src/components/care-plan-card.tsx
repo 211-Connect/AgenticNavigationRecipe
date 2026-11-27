@@ -3,16 +3,17 @@
 import { ChevronDown, ClipboardCopy, FileDown, Mail, MessageSquare, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 
-import type { CodeNote, IntentEcho, V2Call } from '@care-plan/ui-types';
+import type { CodeNote, IntentEcho, Resource } from '@care-plan/ui-types';
 
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { URGENCY_LABELS, planAsText, splitNeeds, urgencyTone } from '@/lib/plan';
 import { useCarePlan } from '@/lib/use-care-plan';
 import { cn } from '@/lib/utils';
-import { printPlan } from '@/lib/print-plan';
+import { downloadPlanPdf } from '@/lib/download-plan-pdf';
 import { linesOf } from '@/lib/story';
 import { shortSession } from '@/components/handoff';
+import { ResourceDetailsSheet } from '@/components/resource-details';
 
 /** V2's intent echo: who set the value, and whether V2 uses it or would ask about it. */
 function Echo({ echo, what }: { echo?: IntentEcho | null; what: string }) {
@@ -43,6 +44,25 @@ function CodeChip({ note }: { note: CodeNote }) {
 
 const STATUS: Record<string, string> = { active: 'Now', waiting: 'Up next', done: 'Done' };
 
+/** A service in the plan: its name opens the full record. */
+function PlanResourceName({ resource }: { resource: Resource }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        data-testid="plan-resource-details"
+        title="See the full details"
+        className="-my-1 flex min-h-11 items-center text-left font-medium underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none md:my-0 md:block md:min-h-0"
+      >
+        {resource.name}
+      </button>
+      <ResourceDetailsSheet resource={resource} open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
+
 /**
  * The care plan: shared agent state, drawn in place. Each need has an urgency badge and the
  * resources the person added under it. Stance and eligibility are extracted and shown, but
@@ -53,6 +73,7 @@ export function CarePlanCard() {
   const session = shortSession(sessionId);
   const said = linesOf(messages).filter((l) => l.role === 'user').map((l) => l.text);
   const [copied, setCopied] = useState(false);
+  const [making, setMaking] = useState(false);
   const { own, guessed } = splitNeeds(plan);
   const notes = plan?.case_notes ?? [];
 
@@ -91,9 +112,22 @@ export function CarePlanCard() {
           <MessageSquare className="size-3.5" aria-hidden="true" />
           Text
         </a>
-        <Button variant="outline" size="sm" onClick={() => printPlan(plan, said, session)} disabled={added === 0}>
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid="plan-pdf"
+          onClick={async () => {
+            setMaking(true);
+            try {
+              await downloadPlanPdf(plan, said, session);
+            } finally {
+              setMaking(false);
+            }
+          }}
+          disabled={added === 0 || making}
+        >
           <FileDown className="size-3.5" aria-hidden="true" />
-          PDF
+          {making ? 'Making PDF…' : 'PDF'}
         </Button>
         <Button variant="outline" size="sm" onClick={copy} disabled={added === 0}>
           <ClipboardCopy className="size-3.5" aria-hidden="true" />
@@ -121,7 +155,7 @@ export function CarePlanCard() {
                 {(need.resources ?? []).map((resource) => (
                   <li key={resource.id} className="flex items-start justify-between gap-2 rounded-md bg-muted p-2 text-sm" data-testid="plan-resource">
                     <span className="min-w-0">
-                      <span className="block font-medium">{resource.name}</span>
+                      <PlanResourceName resource={resource} />
                       {(resource.location_name || resource.phone) && (
                         <span className="block text-xs text-muted-foreground">
                           {[resource.location_name, resource.phone].filter(Boolean).join(' · ')}

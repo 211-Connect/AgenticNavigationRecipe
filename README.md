@@ -131,7 +131,7 @@ lines, rent and utility programs) needs no place.
    | `set_place` | One id `find_place` returned. | Fetches the Region's GeoJSON outline for the map and keeps the id for `region=`. |
    | `search_v2` | The active need, a query. | Builds the URL (the need's own urgency, `region=`, `clarify=never`, `U-0` once the person is in danger, the case-note check), calls V2, files the hits, returns a short list. Waits for a place when the need is met near the person. |
    | `ask_followups` | 1 to 3 questions, as an OpenUI Lang program. | Parses it against the question library, drops it if anything is outside it or the rules, writes it again, and draws it without blocking. |
-   | `present_plan` | Service ids, best first, and one or two sentences. | Draws only the active need's services, only ones a V2 answer sent, and the sentences (never a phone number). Ends the turn. |
+   | `present_plan` | Service ids, best first, and one or two sentences. | Draws only the active need's services, only ones a V2 answer sent, and the sentences (never a phone number). Fetches the full records of just those services (see "Service details"). Ends the turn. |
 
    Limits per turn: 4 searches, 3 follow-up questions, 6 model steps. A limit reached
    means code presents what was found (`finish`).
@@ -159,6 +159,29 @@ is the next run's input.
 There is one path: the model fills `needs` and `urgency` and sends `clarify=never`, so only
 V2's emergency question can come back. When the model is not confident about any need, it
 asks its own follow-up questions; it can also search by words only.
+
+### Service details
+
+A V2 hit holds enough for a list row. **Details** on a row (and a service's name in the plan)
+opens everything the 211 record says, laid out like Norse's resource page (`/search/:id`): a
+posted notice, the description, hours, how to apply, who can get help, what to bring, fees,
+every phone number and contact, the address, the area served, languages and the record's
+source and last check.
+
+- Code fetches those records once the agent lists the services: one
+  `POST /resource/batch` for the ids `present_plan` kept (and for a "Show more" page), never
+  for the rest of the pool. The call is in "V2 calls" as `resource_details`.
+- The resource routes are keyed by a hit's `_source.service_at_location_id`; its `_id` (the
+  service id) answers 404. They read the tenant and the language from `x-tenant-id` and
+  `accept-language`.
+- A failed fetch costs only the details: the card shows what the search sent, and says so.
+- Set `RESOURCE_PAGE_URL` (for example `https://wa211.org/en/search/{id}`) to link each
+  record to the 211's own page.
+- Offline, the records are built from the recorded hits (`offline.record_of`).
+
+The plan's **PDF** is drawn in the browser with [react-pdf](https://react-pdf.org) and saved
+as `care-plan-YYYY-MM-DD.pdf`: the services under each need with their full details, the
+session id to give 211, and the needs still open. The renderer loads on the first tap.
 
 ## Planned: the next flow
 
