@@ -29,6 +29,9 @@ describe('details', () => {
     expect(telHref('(555) 010-0100')).toBe('tel:5550100100');
     expect(phoneText('(509) 324-1995;ext=300')).toBe('(509) 324-1995 ext. 300');
     expect(phoneText('(555) 010-0100')).toBe('(555) 010-0100');
+    // Seen live: the "extension" is a second phone number. Dial the first; show both.
+    expect(telHref('(800) 459-0421;ext=509-568-3700')).toBe('tel:8004590421');
+    expect(phoneText('(800) 459-0421;ext=509-568-3700')).toBe('(800) 459-0421 or 509-568-3700');
   });
 
   it('falls back to what the search sent when the record was not fetched', () => {

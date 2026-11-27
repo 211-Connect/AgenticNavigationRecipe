@@ -42,8 +42,14 @@ export function shortDate(iso: string | null | undefined): string | null {
 /** Where a number's extension starts: ";ext=300" (RFC 3966, as some records hold it), "ext. 300", "x300". */
 const EXTENSION = /\s*(?:;\s*ext\s*=|\bext\.?|\bx)\s*(\d+)\s*$/i;
 
-/** A tel: link. An extension is dialled after a pause (","), never run into the number. */
+/** Some records put a whole second number where the extension goes: ";ext=509-568-3700". */
+const SECOND_NUMBER = /\s*;\s*ext\s*=\s*([\d()\s.-]*\d{3}[\s.-]?\d{4})\s*$/i;
+
+/** A tel: link. An extension is dialled after a pause (","), never run into the number; a
+ * second number in its place is left out (it is shown, and has its own digits). */
 export function telHref(phone: string): string {
+  const second = phone.match(SECOND_NUMBER);
+  if (second) return `tel:${phone.slice(0, second.index).replace(/[^0-9+]/g, '')}`;
   const match = phone.match(EXTENSION);
   const main = (match ? phone.slice(0, match.index) : phone).replace(/[^0-9+]/g, '');
   return `tel:${main}${match ? `,${match[1]}` : ''}`;
@@ -51,6 +57,8 @@ export function telHref(phone: string): string {
 
 /** A number as a person reads it: "(509) 324-1995 ext. 300". */
 export function phoneText(phone: string): string {
+  const second = phone.match(SECOND_NUMBER);
+  if (second) return `${phone.slice(0, second.index).trim()} or ${second[1].trim()}`;
   const match = phone.match(EXTENSION);
   return match ? `${phone.slice(0, match.index).trim()} ext. ${match[1]}` : phone;
 }
