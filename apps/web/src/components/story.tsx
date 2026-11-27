@@ -105,10 +105,16 @@ export function useQuestions() {
     ((card?.args.questions as { id: string }[] | undefined) ?? []).some((q) => hold.status(q.id) !== 'sent') ? card : undefined;
   // Refining questions, for the need on screen; then, once the plan covers every need, what to
   // look at next.
-  const refine = unanswered(open(latestCard(cards, 'show_followups', (c) => c.args.purpose === 'refine' && c.args.need_code === plan?.focus)));
+  const refining = unanswered(open(latestCard(cards, 'show_followups', (c) => c.args.purpose === 'refine' && c.args.need_code === plan?.focus)));
   const explore = unanswered(open(latestCard(cards, 'show_followups', (c) => c.args.purpose === 'explore')));
   // Both can be open: a clarifying question (its answer can change the need) above the place.
-  return { place, followups, refine, explore, dismiss: skip };
+  // One question at a time otherwise: while one waits under the need, the corner holds no
+  // questions beside it. Seen live (2026-11-27): the inline question and "2 quick questions"
+  // together left the person unsure which to answer first. The refining card comes after.
+  // An answered question can stay on screen (with what was saved): only one still waiting counts.
+  const inline = Boolean(place || unanswered(followups));
+  const refine = inline ? undefined : refining;
+  return { place, followups, refine, explore, inline, dismiss: skip };
 }
 
 export function Questions() {

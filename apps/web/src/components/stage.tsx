@@ -283,13 +283,14 @@ export function Stage() {
       )}
 
       {/* The corner holds one card: a ready plan first, then the refining questions, then the
-          211 handoff after a widened search. */}
+          211 handoff after a widened search. Neither of the last two while a question waits
+          under the need: one question to answer at a time. */}
       {!running && (plan?.ready && !readyClosed ? (
         <PlanReadyCard explore={questions.explore} onClose={() => setReadyClosed(true)} />
       ) : need && isActive && questions.refine ? (
         <RefineCard key={questions.refine.id} card={questions.refine} onClose={() => questions.dismiss(questions.refine!.id)} />
       ) : (
-        need && isActive && ['widened', 'service_gap'].includes(signalOf(plan, need.code)?.kind ?? '') && !closed211.includes(need.code) && (
+        need && isActive && !questions.inline && ['widened', 'service_gap'].includes(signalOf(plan, need.code)?.kind ?? '') && !closed211.includes(need.code) && (
           <Handoff211 onClose={() => setClosed211((c) => [...c, need.code])} />
         )
       ))}

@@ -503,6 +503,88 @@ def rank_by_area(order: list[str], pool: dict[str, Resource], areas: dict[str, A
     return keep + last
 
 
+#: A pinned service closer than this to the person's area keeps the agent's place in the list.
+NEAR_MILES = 15
+#: A pinned service farther than this from the person's area is left off the list, unless
+#: nothing near is on it or a widened search found it farther out on purpose.
+FAR_MILES = 50
+
+
+def searched_near(url: str | None) -> bool:
+    """True when a search URL carries the person's place (a Region or a point)."""
+    return bool(url) and bool(params_from_url(url).region or params_from_url(url).coords)
+
+
+def _outline_points(geometry: dict[str, Any] | None) -> list[tuple[float, float]]:
+    coordinates = (geometry or {}).get("coordinates") or []
+    kind = (geometry or {}).get("type")
+    polygons = [coordinates] if kind == "Polygon" else coordinates if kind == "MultiPolygon" else []
+    return [(float(p[0]), float(p[1])) for poly in polygons for ring in poly[:1] for p in ring
+            if isinstance(p, (list, tuple)) and len(p) >= 2]
+
+
+def miles_from_place(resource: Resource, place: Place | None) -> float | None:
+    """How far a pinned service is from the person: from their point, or from the edge of
+    their Region (0 inside it). None when either has no location to measure.
+
+    A Region's centroid is not where the person is, so a Region is measured from its outline:
+    a service across town is 0, one in the next city is the few miles past the line."""
+    if place is None or resource.coords is None or resource.virtual:
+        return None
+    if place.coords:
+        return _miles(place.coords, resource.coords)
+    inside = area_contains(place.geometry, resource.coords)
+    if inside is None:
+        return None
+    if inside:
+        return 0.0
+    points = _outline_points(place.geometry)
+    return min(_miles(p, resource.coords) for p in points) if points else None
+
+
+def town_of(resource: Resource) -> str | None:
+    """The town in a service's address ("…, Seattle, WA 98134" gives "Seattle")."""
+    parts = [p.strip() for p in (resource.address or "").split(",") if p.strip()]
+    return parts[-2] if len(parts) >= 2 else None
+
+
+def where_text(resource: Resource, place: Place | None) -> str:
+    """Where a service is, in a few words, for the agent's notes: the town, and how far from
+    the person's area once it is known."""
+    if resource.virtual:
+        return "phone or online"
+    town = town_of(resource)
+    miles = miles_from_place(resource, place)
+    if miles is None:
+        return town or "place not known"
+    area = place.label if place and place.label else "the person's area"
+    distance = f"in {area}" if miles == 0 else f"{miles:.0f} mi from {area}"
+    return f"{town}, {distance}" if town else distance
+
+
+def keep_near(order: list[str], pool: dict[str, Resource], place: Place | None) -> tuple[list[str], list[str]]:
+    """The list with the person's area enforced in code, not left to the model's picks: the
+    services in or near the area keep the agent's order, the ones farther out follow nearest
+    first, and the far ones are left off when something near is listed. A service a widened
+    search found farther out (found_by="area") was asked for and stays. Returns (list, left off)."""
+    if place is None:
+        return list(order), []
+    near: list[str] = []
+    out: list[tuple[float, str]] = []
+    for rid in order:
+        resource = pool.get(rid)
+        miles = miles_from_place(resource, place) if resource is not None else None
+        (near.append(rid) if miles is None or miles <= NEAR_MILES else out.append((miles, rid)))
+    out.sort(key=lambda pair: pair[0])
+    pinned_near = any(pool.get(r) is not None and miles_from_place(pool[r], place) is not None for r in near)
+    kept, left = [], []
+    for miles, rid in out:
+        resource = pool.get(rid)
+        far = miles > FAR_MILES and pinned_near and not (resource and resource.found_by == "area")
+        (left if far else kept).append(rid)
+    return near + kept, left
+
+
 def detail_key(resource: Resource) -> str:
     """The id the resource endpoints know a service by."""
     return resource.service_at_location_id or resource.id

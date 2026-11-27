@@ -55,6 +55,9 @@ PLACE_NEEDS: dict[str, PlaceKind] = {
     "N-REL-04": "visit",
     # Work and learning
     "N-WRK-01": "visit",
+    # A homeless student liaison (McKinney-Vento) works for one school district: the help is
+    # by phone, but which one is the person's depends on where they are.
+    "N-LRN-01": "visit",
     "N-LRN-02": "visit",
     "N-LRN-03": "visit",
     "N-LRN-05": "visit",

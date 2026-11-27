@@ -119,6 +119,15 @@ lines, rent and utility programs) needs no place.
   is known, code checks each one's service-area outline (from the record) against it: those
   that serve it read "Serves your area", and one known not to moves to the end of the list,
   marked "Outside your area". The outlines stay on the server; only the answer is shared.
+- A place given after a list searched without one (the need needs no place, or the person
+  skipped it, then named a town) makes code search the active need again near them, in the
+  step that sets it. A `present_plan` in that same step is sent back to pick from the new
+  results. The model is not left to pick near ones from the old list by name.
+- Once the place is known, code holds the list near it: services in or within 15 miles of the
+  area keep the agent's order, the farther ones follow nearest first, and ones over 50 miles
+  away are left off when something near is listed (a widened search's farther finds stay). A
+  Region is measured from its outline, never its centroid. The step notes give each service's
+  town and distance, so the agent can keep "close to Seattle".
 - The lookup favours the tenant's states: `V2_HOME_STATES`, or else the states the tenant's own
   services are in, learned with one search per server start (`tenant_states` in "V2 calls").
   A favour, not a filter, since people cross state lines: "King County" means WA for a WA tenant.
@@ -184,6 +193,12 @@ page offers them in a corner card: "We may be able to find better help."
   the needs next door in its category, more general help, or a separate category. A choice's
   value is a SUNE need code, so a tap adds that need in code. It waits its turn (one problem at
   a time) unless it is for today.
+- One question at a time. While a question waits under the need (a clarifying follow-up or
+  the place card), the corner holds no refining questions or 211 handoff beside it, and the
+  server holds back refining questions written in the same turn as a clarifying one: they come
+  with the next list.
+- Only questions whose answer would change the search; never one that confirms the help the
+  person already asked for.
 - Offered once per need, never while the person is in danger. Checked like every follow-up
   (one `_followups` path): no safety, place or identity questions, nothing asked twice.
 - A narrowing answer can change the kind of help: "food bank" for a grandfather over 70 who

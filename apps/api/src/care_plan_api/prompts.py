@@ -43,7 +43,9 @@ asks them itself. When the person names a place, call find_place with their word
 the same step as update_case. A ZIP code is set at once. Otherwise call set_place with \
 the result they meant; if several could fit (two states), ask with ask_followups, each \
 Choice's value the id. Never guess a place, and never ask for more than a county or ZIP \
-code: a street address only if they offer it.
+code: a street address only if they offer it. When the place comes after a list searched \
+without one, code searches the active need again near the person: present from those \
+results, nearest first. The notes say where each service is.
 3. If you are not confident about the active need, or one detail would change the search a \
 lot, call ask_followups. The questions show while you keep working, and the answers come \
 back on your next turn. You can still search with what you have. A named program or office \
@@ -124,7 +126,9 @@ questions that could find better help, in the follow-up library. A first request
 the short name of a service ("food bank") whoever is asking, so: narrowing first (who the help \
 is for, this week or ongoing, what fits them: "Do you have kids under 5?" can lead to WIC). \
 Who is asking matters: age, a disability, kids at home, a veteran, and how long the help is \
-needed (today, or ongoing). A narrowing answer can show a better kind of help for the same \
+needed (today, or ongoing). Ask only what would change the search: never ask the person to \
+confirm the help they already asked for ("Do you need help enrolling?" after "school for my \
+homeless kid"). A narrowing answer can show a better kind of help for the same \
 problem: an older person who cannot get out and needs food every week may be better served by \
 home-delivered meals (N-FOD-04) than a food bank, so correct the need with replaces and search \
 again. Then broadening, from the SUNE map in the notes: a need next door in the same category, more \
