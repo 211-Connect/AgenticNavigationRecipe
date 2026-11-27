@@ -133,6 +133,7 @@ from .plan_ops import (
     covers,
     details_from_record,
     file_results,
+    keep_near,
     missing_details,
     params_from_url,
     place_gate,
@@ -140,14 +141,18 @@ from .plan_ops import (
     rank_by_area,
     record_signal,
     refocus,
+    searched_near,
     states_of_hits,
     sune_map,
     switch_focus,
+    where_text,
 )
 from .prompts import AGENT_NOTES
 from .settings import Settings
 
 CHECK_LIMIT = 1
+#: The search code runs itself when the place comes after a list searched without one.
+RESEARCH_ID = "code-search-near"
 MAX_QUERY_CHARS = 500
 #: Limits per turn. A limit reached means the agent presents what it has.
 SEARCH_LIMIT = 4
@@ -1043,14 +1048,16 @@ def build_graph(
                          "search and shows the hotlines; on their tap it already searched the safety "
                          "need with U-0 and refreshed its list. Present it, unless a search would "
                          "find something it lacks.")
+        # Where each one is, so the agent can keep a promise like "close to Seattle": with
+        # only names it guesses from them, and on a later turn it guesses differently.
         found = [
-            f"{c.id}: {c.name} (covers {', '.join(c.matched_needs) or 'search words'})"
+            f"{c.id}: {c.name}, {where_text(c, plan.place)} (covers {', '.join(c.matched_needs) or 'search words'})"
             for n in plan.needs for c in n.candidates
         ]
         if found:
             seen: set[str] = set()
             unique = [line for line in found if not (line in seen or seen.add(line))]
-            lines.append("Services found so far (id: name):\n" + "\n".join(unique[:30]))
+            lines.append("Services found so far (id: name, where):\n" + "\n".join(unique[:30]))
         asked = [q["stem"] for q in (state.get("followups") or {}).values()]
         if asked:
             lines.append("Questions already asked: " + " | ".join(asked))
@@ -1120,9 +1127,11 @@ def build_graph(
 
     async def _present(plan: CarePlan, ids: list[str] | None, found: list[str], calls: list[V2Call],
                        config: RunnableConfig, nearby: list[str] | None = None,
-                       lead: str = "exact", turn: int = 0) -> tuple[list[AnyMessage], list[str]]:
+                       lead: str = "exact", turn: int = 0,
+                       far: list[str] | None = None) -> tuple[list[AnyMessage], list[str]]:
         """Draw the cards. Every service shown is one V2 sent: an id from nowhere is dropped.
-        `nearby`: a second group, near the person and more general (after a widened search)."""
+        `nearby`: a second group, near the person and more general (after a widened search).
+        `far`: filled with the ids left off for being far from the person's area."""
         known = {c.id for n in plan.needs for c in n.candidates}
         dropped = [i for i in [*(ids or []), *(nearby or [])] if i not in known]
         messages: list[AnyMessage] = []
@@ -1153,6 +1162,10 @@ def build_graph(
             by_id = {c.id: c for c in need.candidates}
             centre = _centre(plan)
             order, near = rank_by_area(order, by_id, areas, centre), rank_by_area(near, by_id, areas, centre)
+            # The person's area, held in code: near first, far ones off the list.
+            order, left = keep_near(order, by_id, plan.place)
+            if far is not None:
+                far += [i for i in left if i not in far]
             need.shown, need.nearby = order, near
             resources = [by_id[i] for i in [*order, *near]]
             call = next((c for c in reversed(calls) if c.url == need.v2_url), None)
@@ -1253,6 +1266,9 @@ def build_graph(
         triaged = state.get("triage_question")
         hotline_turn = state.get("hotline_turn", -1)
         presented = False
+        #: A question drawn under the need in this run (follow-ups or the place card): an earlier
+        #: step's ask_followups counts, since its card is still open while the model works on.
+        asked_now = any(c["name"] == ASK for m in scratch[:-1] if isinstance(m, AIMessage) for c in m.tool_calls)
 
         def named(*names: str):
             return [c for c in calls_asked if c["name"] in names]
@@ -1383,6 +1399,21 @@ def build_graph(
             searches += 1
             jobs.append((call, codes, params))
 
+        # 2a. A place that came after the list: the active need was searched without one, so
+        #     code searches it again near the person. Picking near ones from the old, statewide
+        #     list was left to the model, and the next turn it picked far ones again (LangSmith,
+        #     2026-11-27: "you took away the geographic filter").
+        researched: str | None = None
+        again_for = plan.active_need
+        if (again_for is not None and where and again_for.v2_url and not searched_near(again_for.v2_url)
+                and not looked_up and not plan.danger and searches < SEARCH_LIMIT
+                and not any(again_for.code in codes for _, codes, _ in jobs)):
+            again = params_from_url(again_for.v2_url).model_copy(update={**where, "page": None})
+            note = ""
+            jobs.append(({"id": RESEARCH_ID, "name": SEARCH, "args": {}}, [again_for.code], again))
+            searches += 1
+            researched = (plan.place.label if plan.place else None) or "the person's area"
+
         for _, codes, p in jobs:
             need = plan.need(codes[0]) if codes else None
             near = f" near {plan.place.label}" if plan.place and plan.place.label and (p.region or p.coords) else ""
@@ -1445,11 +1476,24 @@ def build_graph(
                 page += await _draw(ASK_EMERGENCY, payload.model_dump(), config)
                 triaged = payload.model_dump()
 
+        # The model hears what the search found again with the call that set the place, or
+        # with present_plan when it presented in the same step (it is sent back to pick again).
+        research_note = ""
+        if researched and RESEARCH_ID in results and again_for is not None:
+            research_note = (f"The place is new, so code searched {again_for.label} again near {researched}: "
+                             + results.pop(RESEARCH_ID))
+            target = next((c for c in calls_asked if c["name"] in (FIND_PLACE, SET_PLACE)), None) or next(
+                (c for c in calls_asked if c["name"] != PRESENT), None)
+            if target is not None:
+                results[target["id"]] = f"{results.get(target['id'], 'done')}. {research_note}"
+                research_note = "see the new results above."
+
         # 2b. "Where should I look?": once per need, drawn by code. It ends the turn.
         if ask_for_place and plan.focus not in place_asked:
             page += await _ask_place(plan, config)
             place_asked.append(plan.focus or "")
             presented = True
+            asked_now = True
 
         # 3. Follow-up questions: checked against the library, then drawn without blocking.
         for call in named(ASK):
@@ -1465,6 +1509,7 @@ def build_graph(
             drawn, shown, results[call["id"]] = await _followups(program, left, followups, place_options, config)
             page += drawn
             questions += shown
+            asked_now = asked_now or bool(shown)
 
         # 4. Present: the cards, then the model's sentences. This ends the turn, unless the
         #    model found none that help: then code widens once and it judges again.
@@ -1479,6 +1524,11 @@ def build_graph(
                 args = PresentArgs.model_validate(call["args"])
             except ValidationError as error:
                 results[call["id"]] = f"error: {error.errors()[:3]}"
+                continue
+            if researched:
+                # Its ids came from the list searched without the place: pick again from the new one.
+                results[call["id"]] = (f"not presented: {research_note} Call present_plan again, "
+                                       "service_ids from these results, nearest to the person first.")
                 continue
             focus = plan.active_need
             widened_codes = list(state.get("widened_codes") or [])
@@ -1513,7 +1563,9 @@ def build_graph(
                         place=plan.place.label if plan.place else None,
                         steps=widened_steps.get(focus.code) or prior_steps(plan, focus.code),
                         query=focus.query, url=focus.v2_url, judged_by="agent", turn=turn))
-            cards, dropped = await _present(plan, args.service_ids, found, v2_calls, config, args.nearby_ids, args.lead, turn)
+            far: list[str] = []
+            cards, dropped = await _present(plan, args.service_ids, found, v2_calls, config, args.nearby_ids, args.lead,
+                                            turn, far)
             page += cards
             page.append(await _say(_safe_message(args.message, FALLBACK_MESSAGE), config))
             if place_gate(plan) and plan.focus not in place_asked:
@@ -1521,6 +1573,7 @@ def build_graph(
                 # so the place gate never fired: ask where now, or nobody ever does.
                 page += await _ask_place(plan, config)
                 place_asked.append(plan.focus or "")
+                asked_now = True
             elif plan.danger and plan.place is None and not plan.place_declined and DANGER_OFFER not in place_asked:
                 # In danger: the list came first. Now offer the place, to find what is closest.
                 page += await _ask_place(plan, config, optional=True)
@@ -1528,7 +1581,12 @@ def build_graph(
             refined = ""
             exploring = state.get("trigger") == "plan_done"
             listed = focus and (focus.shown or focus.nearby) and focus.code not in refine_offered
-            if args.refine and not plan.danger and (exploring or listed):
+            if args.refine and asked_now and not plan.danger and listed:
+                # One question at a time: the person has a question open under the need now. A
+                # corner card beside it leaves them unsure which to answer first. The refining
+                # questions wait for a later list of this need (not counted as offered).
+                refined = "; refine questions not shown: the person has a question open now. Offer them on the next list"
+            elif args.refine and not plan.danger and (exploring or listed):
                 # After a list, once per need ("We may be able to find better help"), or once the
                 # plan is done, longer-term help. Never in danger. The page holds them in a
                 # corner card; nothing waits on them.
@@ -1542,6 +1600,8 @@ def build_graph(
                 refined = f"; refine questions {note}"
             presented = True
             results[call["id"]] = ("presented" + (f"; not from a search, so not shown: {dropped}" if dropped else "")
+                                   + (f"; far from {plan.place.label if plan.place else 'the area'}, so not shown: {far}"
+                                      if far else "")
                                    + refined)
 
         for call in calls_asked:

@@ -7,7 +7,7 @@ import { CarePlanContextObject, type CarePlanContext } from '@/lib/care-plan-con
 import { Hold } from '@/lib/hold';
 
 import { RefineCard } from './refine-card';
-import { Questions } from './story';
+import { Questions, useQuestions } from './story';
 
 afterEach(cleanup);
 
@@ -23,7 +23,7 @@ function card(id: string, name: string, args: Record<string, unknown>) {
   return { id, name, args };
 }
 
-function page(cards: ReturnType<typeof card>[]) {
+function page(cards: ReturnType<typeof card>[], view: () => ReactNode = () => <Questions />) {
   const messages = [
     { id: 'u1', role: 'user', content: 'food' },
     {
@@ -40,7 +40,8 @@ function page(cards: ReturnType<typeof card>[]) {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <CarePlanContextObject.Provider value={value}>{children}</CarePlanContextObject.Provider>
   );
-  return render(<Questions />, { wrapper });
+  const View = view;
+  return render(<View />, { wrapper });
 }
 
 describe('the open questions', () => {
@@ -56,6 +57,33 @@ describe('the open questions', () => {
     const question = screen.getByText('What kind of food help do you need?');
     const place = screen.getByText('Where should I look for money for food?');
     expect(question.compareDocumentPosition(place) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('one question at a time', () => {
+  const refine = card('r1', 'show_followups', {
+    purpose: 'refine', need_code: 'N-FOD-01', ui: kind,
+    questions: [{ id: 'fq-9', stem: 'Who is the food for?', multi: false, choices: [] }],
+  });
+  function Corner() {
+    const { refine: shown, inline } = useQuestions();
+    return <p data-testid="corner">{inline ? 'inline' : 'none'}:{shown ? 'refine' : 'none'}</p>;
+  }
+
+  it('holds the refining card while a question waits under the need', () => {
+    // Seen live (2026-11-27): an open question under the need and "2 quick questions" in the
+    // corner, and the person did not know which to answer first.
+    const clarify = card('c1', 'show_followups', {
+      purpose: 'clarify', ui: kind,
+      questions: [{ id: 'fq-1', stem: 'What kind of food help do you need?', multi: false, choices: [] }],
+    });
+    page([clarify, refine], () => <Corner />);
+    expect(screen.getByTestId('corner').textContent).toBe('inline:none');
+  });
+
+  it('offers the refining card once nothing waits under the need', () => {
+    page([refine], () => <Corner />);
+    expect(screen.getByTestId('corner').textContent).toBe('none:refine');
   });
 });
 

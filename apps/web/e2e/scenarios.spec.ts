@@ -427,6 +427,10 @@ test('one service at two offices: pick the easiest from the map, the agent\'s qu
   await row.getByTestId('result-open').click();
   await expect(row.getByTestId('result-location')).toHaveCount(2);
   await expect(row.getByTestId('result-locations')).toContainText('2 locations');
+  // The office nearest the person's area is the one the list shows first.
+  await expect(row).toHaveAttribute('data-resource-id', 'fixture-024');
+  // A chip picks the other office, with no model call.
+  await row.locator('[data-testid="result-location"][data-resource-id="fixture-020"]').click();
   await expect(row).toHaveAttribute('data-resource-id', 'fixture-020');
   // The agent asks which office; its question follows the list, so the map stays put.
   await expect(page.getByTestId('followups')).toContainText('Which one is easiest for you to get to?');
@@ -453,7 +457,7 @@ test('one service at two offices: pick the easiest from the map, the agent\'s qu
   await expect(row.getByTestId('result-details')).toBeVisible();
 
   // The agent asks too; a tap picks in code, held until the run ends.
-  const question = page.getByTestId('followups');
+  const question = page.getByTestId('followups').first();
   await expect(question).toContainText('Which one is easiest for you to get to?');
   await question.getByRole('button', { name: 'Olympia' }).click();
   await expect(row).toHaveAttribute('data-resource-id', 'fixture-020');
@@ -473,6 +477,13 @@ test('after the list, the corner offers refining questions once, and its X close
   await answerPlace(page, '98101');
   await expect(page.getByTestId('result').first()).toBeVisible();
   const refine = page.getByTestId('refine');
+  // One question at a time: while the agent's question about the two offices waits under the
+  // need, the corner holds no refining questions beside it.
+  const office = page.getByTestId('followups').first();
+  await expect(office).toContainText('Which one is easiest for you to get to?');
+  await expect(refine).toHaveCount(0);
+  // Answered, the next list offers them.
+  await office.getByRole('button', { name: 'Olympia' }).click();
   await expect(refine).toContainText('We may be able to find better help.');
   await expect(refine).toContainText('2 quick questions');
   // The corner holds one card at a time: no 211 handoff beside it.
@@ -487,8 +498,6 @@ test('after the list, the corner offers refining questions once, and its X close
   await expect(refine).toBeVisible();
   await expect(refine.getByTestId('followups')).toContainText('Is anything else hard right now?');
   await expect(refine).toContainText('Saved: My child under 5');
-  // The clarifying question stays where it was, under the need.
-  await expect(page.getByTestId('followups').first()).toBeVisible();
   await refine.getByRole('button', { name: 'Close' }).click();
   await expect(refine).toHaveCount(0);
 });
