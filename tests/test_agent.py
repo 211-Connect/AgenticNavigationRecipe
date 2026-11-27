@@ -207,6 +207,15 @@ async def test_a_county_name_two_states_share_is_the_one_the_services_are_in():
     assert s.tool_calls("ask_followups") == []
 
 
+async def test_the_notes_say_no_place_card_comes_for_help_by_phone_or_online():
+    # Seen live (LangSmith, 2026-11-27, twice): for rent help (no place needed) the model said
+    # "Pick your area on the place card", and no place card is ever drawn for it.
+    s = Session()
+    await s.say(user_text("veteran"))
+    notes = [" ".join(str(m.content) for m in step.messages) for step in s.model.seen]
+    assert any("code shows no place card" in n for n in notes)
+
+
 async def test_a_new_need_said_later_becomes_the_active_one():
     s = Session()
     await s.say(user_text("veteran"))

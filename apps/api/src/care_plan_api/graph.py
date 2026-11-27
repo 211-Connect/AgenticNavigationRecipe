@@ -887,6 +887,9 @@ def build_graph(
                 + (f"Waiting, in this order: {'; '.join(waiting)}. " if waiting else "")
                 + (f"Done: {'; '.join(done)}." if done else "")
             )
+            if focus and not focus.needs_place and not plan.place:
+                lines.append("This need is met by phone or online, so code shows no place card: do not "
+                             "point the person to one or ask for their area.")
         if plan.place and plan.place.label:
             lines.append(f"Place: {plan.place.label}" + (f" ({', '.join(plan.place.region)})" if plan.place.region else ""))
         elif plan.place_declined:
