@@ -98,6 +98,13 @@
           "default": null,
           "title": "Access Word"
         },
+        "answered": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Answered",
+          "type": "array"
+        },
         "case_notes": {
           "items": {
             "$ref": "#/$defs/CaseNote"

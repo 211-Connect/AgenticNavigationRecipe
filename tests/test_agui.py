@@ -171,8 +171,10 @@ async def test_the_agent_says_what_it_is_doing_as_custom_events_in_order():
     events = await wire.run("98101")
     said = [e["value"] for e in events if e["type"] == "CUSTOM" and e["name"] == "agent_activity"]
     kinds = [s["kind"] for s in said]
-    # Reads, looks up the ZIP, searches near it, widens twice, then says it found nothing.
-    assert kinds[:2] == ["thinking", "place"]
+    # Code looks up the ZIP and runs the search it held, near it (no model step to choose it
+    # again), widens twice, then the model reads the results and says it found nothing.
+    assert kinds[:2] == ["place", "searching"]
+    assert "thinking" in kinds[2:]
     assert kinds.index("searching") < kinds.index("widening") < kinds.index("gap")
     assert [s for s in said if s["kind"] == "widening"][0]["text"].startswith("Nothing for help moving my things near 98101")
     # Both ways at once: the need near the person (broader, then general), the area farther out.

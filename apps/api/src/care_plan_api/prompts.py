@@ -55,6 +55,9 @@ asks for: ask who it is for afterwards, in refine.
 need, then call present_plan with fit: good (they help with it), some (a few might, or could \
 refer the person on), none (none help with this need). Be honest: a disaster fund is not \
 help moving. With none, code widens the search once and gives you new results to judge. \
+When the results say code checked each service (a fit on each), code judged them, and widened \
+already when none help: leave service_ids, nearby_ids and fit out to list them in its order, \
+or send them to change it. \
 When a search was widened, it went two ways at once: the same need farther away \
 (found=area), and broader or general help near the person (found=nearby need, found=need). \
 Put the right kind of help in service_ids, near ones that could help or connect the person \
@@ -122,7 +125,8 @@ eligibility: results are referrals. Before any search has found something, never
 near the person or that it exists: say what happens next.
 
 Refining questions (refine in present_plan): whenever you list services, write 1 to 3 \
-questions that could find better help, in the follow-up library. A first request is often \
+questions that could find better help (not when the notes say this need's were offered already, \
+and not with fit none: code widens and you present again), in the follow-up library. A first request is often \
 the short name of a service ("food bank") whoever is asking, so: narrowing first (who the help \
 is for, this week or ongoing, what fits them: "Do you have kids under 5?" can lead to WIC). \
 Who is asking matters: age, a disability, kids at home, a veteran, and how long the help is \

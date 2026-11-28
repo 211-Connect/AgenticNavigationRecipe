@@ -19,6 +19,9 @@ WIC_SEARCH = call("search_v2", needs=["N-FOD-02"], urgency="U-X", query="WIC off
 WIC_CASE = call("update_case", needs=[{"code": "N-FOD-02", "urgency": "U-X"}])
 
 
+#: Scenario answers to code's place question that name only the place: code sets them.
+PLACE_ONLY = {"99201", "98101", "King County"}
+
 def params(url: str) -> dict[str, str]:
     return dict(parse_qsl(urlsplit(url).query))
 
@@ -744,8 +747,10 @@ async def test_no_case_note_text_reaches_any_search_query():
             assert len(query.split()) <= 8, (name, query)
             for note in notes:
                 assert note not in query, (name, note, query)
-        # The one call that carries the person's words is triage, once per typed message.
-        typed = [t["user"] for t in scenario["turns"] if "user" in t]
+        # The one call that carries the person's words is triage, once per typed message: not
+        # for an answer to the place question that only names the place (V2 asks its safety
+        # question even for a ZIP code).
+        typed = [t["user"] for t in scenario["turns"] if "user" in t and t["user"] not in PLACE_ONLY]
         assert [params(c["url"])["query"] for c in s.calls("emergency_check")] == typed
 
 

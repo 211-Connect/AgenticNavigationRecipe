@@ -251,6 +251,7 @@ export interface SharedState {
  */
 export interface CarePlan {
   access_word?: string | null;
+  answered?: string[];
   case_notes?: CaseNote[];
   characteristics?: CodeNote[];
   danger?: boolean;

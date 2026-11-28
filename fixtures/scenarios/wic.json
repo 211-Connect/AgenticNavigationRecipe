@@ -38,24 +38,6 @@
       "steps": [
         [
           {
-            "name": "find_place",
-            "args": {
-              "words": "98101"
-            }
-          },
-          {
-            "name": "search_v2",
-            "args": {
-              "needs": [
-                "N-FOD-02"
-              ],
-              "urgency": "U-X",
-              "query": "WIC office"
-            }
-          }
-        ],
-        [
-          {
             "name": "ask_followups",
             "args": {
               "program": "root = FollowUps([q1], w)\nq1 = Question(\"The WIC Clinic has two offices. Which one is easiest for you to get to?\", [c1, c2], false)\nc1 = Choice(\"Olympia\", \"fixture-020\")\nc2 = Choice(\"Seattle\", \"fixture-024\")\nw = OwnWords()"

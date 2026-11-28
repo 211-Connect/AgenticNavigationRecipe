@@ -93,16 +93,20 @@ export function useQuestions() {
   const last = lastUserIndex(messages);
   const ask = latestCard(cards, 'ask_place');
   const place = ask && ask.args.need_code === plan?.focus && !plan?.place && !plan?.place_declined ? ask : undefined;
-  // Still open: not skipped, and not every question answered and sent after newer words.
+  // A question is waiting until it is tapped and sent, or answered in the person's words
+  // (the agent reads those and lists them in the plan).
+  const said = new Set(plan?.answered ?? []);
+  const waiting = (id: string) => hold.status(id) !== 'sent' && !said.has(id);
+  // Still open: not skipped, and not every question answered after newer words.
   const open = (card: DrawnCard | undefined) => {
     if (!card || skipped.has(card.id)) return undefined;
     const ids = ((card.args.questions as { id: string }[] | undefined) ?? []).map((q) => q.id);
-    return card.index < last && !ids.some((id) => hold.status(id) !== 'sent') ? undefined : card;
+    return card.index < last && !ids.some(waiting) ? undefined : card;
   };
   const followups = open(latestCard(cards, 'show_followups', (c) => (c.args.purpose ?? 'clarify') === 'clarify'));
   // A corner card's questions wait until each one is answered and sent (or the card is closed).
   const unanswered = (card: DrawnCard | undefined) =>
-    ((card?.args.questions as { id: string }[] | undefined) ?? []).some((q) => hold.status(q.id) !== 'sent') ? card : undefined;
+    ((card?.args.questions as { id: string }[] | undefined) ?? []).some((q) => waiting(q.id)) ? card : undefined;
   // Refining questions, for the need on screen; then, once the plan covers every need, what to
   // look at next.
   const refining = unanswered(open(latestCard(cards, 'show_followups', (c) => c.args.purpose === 'refine' && c.args.need_code === plan?.focus)));

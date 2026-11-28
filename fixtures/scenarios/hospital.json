@@ -56,24 +56,6 @@
       "steps": [
         [
           {
-            "name": "find_place",
-            "args": {
-              "words": "99201"
-            }
-          },
-          {
-            "name": "search_v2",
-            "args": {
-              "needs": [
-                "N-DLC-01"
-              ],
-              "urgency": "U-1",
-              "query": "in-home care"
-            }
-          }
-        ],
-        [
-          {
             "name": "present_plan",
             "args": {
               "message": "Here is help with bathing and everyday care that can start today. Meals come next, then the walker."

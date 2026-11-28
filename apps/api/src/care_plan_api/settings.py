@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     #: Seconds one agent step may take before it is tried again elsewhere. The last try has
     #: no limit, so a turn always gets an answer.
     model_step_timeout_s: float = 15.0
+    #: A System One model (systemone.py) for quick judgments: how well each service fits, and
+    #: what a short answer says. Empty: the agent model judges everything, as before.
+    openrouter_systemone_model: str = ""
+    #: Seconds one System One request may take. Past it, the agent model judges instead.
+    systemone_timeout_s: float = 2.0
 
     #: Scripted model and recorded V2 answers: the whole demo with no keys.
     demo_offline: bool = False

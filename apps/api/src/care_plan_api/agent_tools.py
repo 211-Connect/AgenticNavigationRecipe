@@ -76,7 +76,7 @@ class PresentArgs(BaseModel):
         description="How well the services you list meet the active need, judged honestly from "
         "what each one does: good (they help with it), some (a few might, or they could refer "
         "the person on), none (none of them help with this need). With none, code widens the "
-        "search once and you get new results to judge.",
+        "search once and you get new results to judge: leave refine out until then.",
     )
     refine: str | None = Field(
         default=None,
@@ -84,7 +84,8 @@ class PresentArgs(BaseModel):
         "as ask_followups): 1 to 3. Narrowing first (who it is for, this week or ongoing, what "
         "fits them), then broadening (a need that often comes with this one: a safe place to "
         "sleep, rent, a job). Code shows them after the list, once per need, as \"We may be "
-        "able to find better help\". Send them whenever you list services.",
+        "able to find better help\". Send them when you list services, unless the notes say "
+        "this need's were offered already: then leave refine out.",
     )
 
 
