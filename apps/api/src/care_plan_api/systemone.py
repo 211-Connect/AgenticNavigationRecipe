@@ -273,6 +273,9 @@ SAYS_MORE_FOCUS = ("A new need, a new problem, a feeling, or a new fact about th
                    "A reason or detail that is part of the answer does not.")
 #: Open questions read per message: the newest.
 OPEN_LIMIT = 3
+#: The answer that turns every choice down. Code adds it as a Choice too (graph._followups).
+NONE_OF_THESE = "none"
+NONE_CRITERION = {"what": "The message turns down every choice", "examples": ["neither", "none of those", "no, just the move"]}
 
 
 @dataclass
@@ -280,7 +283,8 @@ class Reading:
     """What code takes from one message."""
 
     place_kind: str | None = None
-    #: Open questions answered in the person's words: question id -> the choice values.
+    #: Open questions answered in the person's words: question id -> the choice values
+    #: (["none"] when they turned every choice down).
     answers: dict[str, list[str]] = field(default_factory=dict)
     #: The message says more than its answers: the agent reads it as usual.
     says_more: bool = True
@@ -312,7 +316,12 @@ def read_request(message: str, place_question: str | None,
     if asked:
         state["open_questions"] = {q["id"]: q["stem"] for q in asked}
         for q in asked:
-            criteria = {c["value"]: f'The message answers it with: {c["label"]}' for c in q["choices"]}
+            criteria = {c["value"]: f'The message picks, or says yes to: {c["label"]}' for c in q["choices"]}
+            # Turning every choice down is an answer too. Without it, "neither" is no answer and
+            # the question stays open for good (LangSmith, 2026-11-28: three messages saying
+            # neither, read as not answered). Described the same whether or not code drew a
+            # "None of these" choice: its label alone was read far less surely (0.51 vs 0.98).
+            criteria[NONE_OF_THESE] = NONE_CRITERION
             criteria["not_answered"] = "The message does not answer it: it is about something else"
             questions[f"answer:{q['id']}"] = {
                 "type": "choice", "criteria": criteria,
@@ -338,7 +347,7 @@ def reading_of(answers: dict[str, Any], open_questions: list[dict[str, Any]], li
     reading.place_kind = _confident(place, limits.decline if (place or {}).get("choice") == "decline" else limits.act)
     for q in open_questions:
         value = _confident(answers.get(f"answer:{q['id']}"), limits.act)
-        if value and value != "not_answered" and value in {c["value"] for c in q.get("choices") or []}:
+        if value and value != "not_answered" and value in {c["value"] for c in q.get("choices") or []} | {NONE_OF_THESE}:
             reading.answers[q["id"]] = [value]
     reading.says_more = float((answers.get("says_more") or {}).get("noul", 1)) >= limits.says_more
     heard: list[str] = []

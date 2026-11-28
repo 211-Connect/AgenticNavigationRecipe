@@ -103,7 +103,7 @@ def test_a_reading_acts_only_on_sure_answers_and_never_guesses_identity():
                "choices": [{"label": "Yes", "value": "yes"}, {"label": "No", "value": "no"}]}]
     state, questions = read_request("yeah I have section 8", "Where should I look?", open_q)
     assert state["open_questions"] == {"fq-1": "Do you have a Section 8 voucher?"}
-    assert set(questions["answer:fq-1"]["criteria"]) == {"yes", "no", "not_answered"}
+    assert set(questions["answer:fq-1"]["criteria"]) == {"yes", "no", "none", "not_answered"}
     assert not [k for k in questions if "imm" in k.lower() or "identity" in k.lower()]
     limits = thresholds_for(FLASH)
     sure = reading_of({"answer:fq-1": choice("yes"), "says_more": {"noul": 0.1}, "urgency": choice("U-2"),
@@ -272,3 +272,36 @@ async def test_a_first_message_is_read_beside_the_ack_and_its_reading_reaches_th
     notes = " ".join(str(m.content) for m in s.model.seen[0].messages)
     assert "A fast classifier read this message as: urgency U-3; E-VET Veteran" in notes
     assert (await s.state())["read_pending"] is False
+
+
+
+@pytest.mark.usefixtures("loose_v2")
+async def test_a_question_offering_more_needs_can_be_turned_down_by_tap_or_in_words():
+    """LangSmith 7db30e20 (2026-11-28): "Do you also need help with any of these?" had no way
+    to say neither, and "neither" was read as no answer, so the card stayed for good."""
+    ask = ('root = FollowUps([q1], w)\nq1 = Question("Do you also need help with any of these?", [c1, c2], true)\n'
+           'c1 = Choice("Money for basic needs", "N-MON-01")\nc2 = Choice("Finding a place to live", "N-HOU-04")\n'
+           'w = OwnWords()')
+    model = CountingModel({"t": {"turns": [{"user": "help with housing", "steps": [
+        [call("ask_followups", program=ask)],
+        [call("present_plan", message="Tell me a little more.")],
+    ]}]}})
+    seen = []
+
+    def handler(name, state, questions):
+        if name == "read" and "answer:fq-1" in questions:
+            seen.append(questions["answer:fq-1"]["criteria"])
+            return {"answer:fq-1": choice("none"), "says_more": {"noul": 0.2}}
+        return {} if name == "read" else None
+
+    s = with_decider(FakeDecider(handler), model)
+    await s.say("help with housing")
+    drawn = (await s.state())["followups"]["fq-1"]
+    assert [c["value"] for c in drawn["choices"]] == ["N-MON-01", "N-HOU-04", "none"]
+    assert drawn["choices"][-1]["label"] == "None of these"
+    await s.say("neither just help me move")
+    assert "none" in seen[0]
+    assert s.plan.answered == ["fq-1"]
+    assert (await s.state())["answers"][-1] == "Do you also need help with any of these? -> None of these (said in their own words)"
+    # No need was added for it.
+    assert not {"N-MON-01", "N-HOU-04"} & {n.code for n in s.plan.needs}

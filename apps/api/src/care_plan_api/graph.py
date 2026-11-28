@@ -121,6 +121,7 @@ from .contract import (
     Tap,
 )
 from .followups import PHONE_LIKE, FollowUpError, parse, write_program
+from .followups import Choice as OpenChoice
 from .geocode import Geocoder, looks_like_address, parse_point_id
 from .models import AgentStep, PlanModel
 from .openui import resource_carousel
@@ -154,6 +155,7 @@ from .prompts import AGENT_NOTES
 from .settings import Settings
 from .systemone import (
     FIT_LIMIT,
+    NONE_OF_THESE,
     Decider,
     Fit,
     Reading,
@@ -835,7 +837,7 @@ def build_graph(
         notes, and a choice that means something to code applied in code. A place find_place
         returned sets the place; a location of a listed service picks it; a broadening need
         code joins the case and waits its turn."""
-        labels = {c["value"]: c["label"] for c in question["choices"]}
+        labels = {NONE_OF_THESE: "None of these", **{c["value"]: c["label"] for c in question["choices"]}}
         refining = " (refining the list)" if question.get("purpose") == "refine" else ""
         words = " (said in their own words)" if said else ""
         answers.append(f"{question['stem']}{refining} -> {', '.join(labels[v] for v in picked)}{words}")
@@ -1396,6 +1398,13 @@ def build_graph(
             return [], 0, ("dropped, nothing was shown: code asks for the place itself, "
                         "and a question already asked is never asked again")
         dropped = len(parsed.questions) - len(kept)
+        for question in kept:
+            # A question to pick several from, or one that offers more needs, can fit none of
+            # them: the person needs a way to say so, or it stays open (LangSmith, 2026-11-28).
+            offers_needs = bool(question.choices) and all(is_need(c.value) for c in question.choices)
+            if (question.multi or offers_needs) and question.choices and not any(
+                    c.value == NONE_OF_THESE for c in question.choices):
+                question.choices.append(OpenChoice(label="None of these", value=NONE_OF_THESE))
         parsed.questions = kept
         drawn: list[FollowUpQuestion] = []
         for question in kept:
