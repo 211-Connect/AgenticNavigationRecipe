@@ -12,25 +12,31 @@ import {
   Languages,
   Mail,
   MapPin,
+  MapPinned,
+  MonitorSmartphone,
   Phone,
   TriangleAlert,
   UserRound,
-  Wallet,
+  Users,
+  DollarSign,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { detailsOf, hoursLines, phoneLabel, phoneText, plain, shortDate, telHref } from '@/lib/details';
+import { placeOf } from '@/lib/plan';
+import { cn } from '@/lib/utils';
+import { agesOf } from '@/lib/why';
 
 function Section({ title, icon, children, testId }: { title: string; icon: ReactNode; children: ReactNode; testId?: string }) {
   return (
-    <section className="flex flex-col gap-1.5" data-testid={testId}>
-      <h3 className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-        {icon}
+    <section className="flex flex-col gap-2 border-t border-slate-900/[0.06] pt-4" data-testid={testId}>
+      <h3 className="flex items-center gap-2 text-sm font-semibold">
+        <span className="flex size-6 items-center justify-center rounded-md bg-brand/10 text-brand">{icon}</span>
         {title}
       </h3>
-      <div className="flex flex-col gap-1.5 pl-5 text-sm">{children}</div>
+      <div className="flex flex-col gap-2.5 pl-8 text-sm">{children}</div>
     </section>
   );
 }
@@ -38,13 +44,29 @@ function Section({ title, icon, children, testId }: { title: string; icon: React
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <div className="text-xs font-medium text-muted-foreground">{label}</div>
-      <div className="whitespace-pre-line">{children}</div>
+      <div className="mb-0.5 text-xs font-medium text-muted-foreground">{label}</div>
+      <div className="leading-relaxed whitespace-pre-line">{children}</div>
     </div>
   );
 }
 
 const icon = 'size-3.5 shrink-0';
+
+/** The facts under the title: where it is, whom it serves, what it costs. Each one short. */
+function glanceOf(resource: Resource, fees: string): { key: string; icon: ReactNode; label: string; warn?: boolean }[] {
+  const out: { key: string; icon: ReactNode; label: string; warn?: boolean }[] = [];
+  if (resource.virtual) out.push({ key: 'virtual', icon: <MonitorSmartphone className="size-3" aria-hidden="true" />, label: 'Virtual' });
+  else if (resource.address || resource.distance_miles != null) {
+    const where = [resource.address ? placeOf(resource) : null, resource.distance_miles != null ? `${resource.distance_miles} mi` : null].filter(Boolean).join(' · ');
+    out.push({ key: 'where', icon: <MapPin className="size-3" aria-hidden="true" />, label: where });
+  }
+  if (resource.serves_area === true) out.push({ key: 'area', icon: <MapPinned className="size-3" aria-hidden="true" />, label: 'Serves your area' });
+  if (resource.serves_area === false) out.push({ key: 'area', icon: <MapPinned className="size-3" aria-hidden="true" />, label: 'Outside your area', warn: true });
+  const ages = agesOf(resource);
+  if (ages) out.push({ key: 'ages', icon: <Users className="size-3" aria-hidden="true" />, label: ages });
+  if (fees) out.push({ key: 'fees', icon: <DollarSign className="size-3" aria-hidden="true" />, label: fees });
+  return out;
+}
 const linkClass = 'text-brand underline underline-offset-2 break-all';
 
 /**
@@ -74,13 +96,31 @@ export function ResourceDetailsSheet({
     .filter(Boolean)
     .join(' · ');
   const howTo = d.application_process || d.eligibility || docs.length > 0 || d.fees || hours.length > 0;
+  const glance = glanceOf(resource, plain(d.fees).split('\n')[0]);
   const where = d.address || d.location_name || d.service_area || d.transportation || d.accessibility || resource.virtual;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent side="sheet" data-testid="resource-details" className="gap-5">
+      <DialogContent side="sheet" data-testid="resource-details" className={cn('gap-4', children != null && 'pb-0 md:pb-0')}>
         <header className="flex flex-col gap-1 pr-8">
-          <DialogTitle className="text-lg leading-snug font-semibold">{resource.name}</DialogTitle>
+          <DialogTitle className="text-xl leading-snug font-semibold tracking-tight">{resource.name}</DialogTitle>
           <DialogDescription className="text-sm text-muted-foreground">{subtitle || 'Service details'}</DialogDescription>
+          {glance.length > 0 && (
+            <ul aria-label="At a glance" className="mt-2 flex flex-wrap gap-1.5" data-testid="details-glance">
+              {glance.map((g) => (
+                <li
+                  key={g.key}
+                  title={g.label}
+                  className={cn(
+                    'inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-1 text-xs',
+                    g.warn ? 'bg-amber-50 text-amber-900 ring-1 ring-amber-200' : 'bg-slate-900/[0.05] text-foreground',
+                  )}
+                >
+                  {g.icon}
+                  <span className="truncate">{g.label}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </header>
 
         {d.alert && (
@@ -90,7 +130,7 @@ export function ResourceDetailsSheet({
           </p>
         )}
 
-        {d.description && <p className="text-sm whitespace-pre-line" data-testid="details-description">{plain(d.description)}</p>}
+        {d.description && <p className="text-sm leading-relaxed whitespace-pre-line" data-testid="details-description">{plain(d.description)}</p>}
 
         {howTo && (
           <Section title="Getting help" icon={<FileText className={icon} aria-hidden="true" />} testId="details-how">
@@ -117,7 +157,7 @@ export function ResourceDetailsSheet({
             )}
             {d.fees && (
               <Field label="Fees">
-                <span className="inline-flex items-center gap-1.5"><Wallet className="size-3 text-muted-foreground" aria-hidden="true" />{plain(d.fees)}</span>
+                <span className="inline-flex items-center gap-1.5"><DollarSign className="size-3 text-muted-foreground" aria-hidden="true" />{plain(d.fees)}</span>
               </Field>
             )}
           </Section>
@@ -206,9 +246,7 @@ export function ResourceDetailsSheet({
           </ul>
         )}
 
-        {children && <div className="flex flex-wrap gap-2">{children}</div>}
-
-        <footer className="mt-auto flex flex-col gap-1 border-t border-border pt-3 text-xs text-muted-foreground">
+        <footer className="mt-auto flex flex-col gap-1 pt-2 text-xs text-muted-foreground">
           {!d.full && <p data-testid="details-partial">The full record could not be loaded, so this is what the search sent.</p>}
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {d.attribution && <span>Source: {d.attribution}</span>}
@@ -223,6 +261,15 @@ export function ResourceDetailsSheet({
             )}
           </p>
         </footer>
+
+        {children && (
+          <div
+            className="sticky bottom-0 -mx-4 flex flex-wrap gap-2 border-t border-slate-900/[0.07] bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:-mx-6 md:px-6 md:pb-4"
+            data-testid="details-actions"
+          >
+            {children}
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

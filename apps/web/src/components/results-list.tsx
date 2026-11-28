@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, ChevronLeft, ChevronRight, Code, Expand, ExternalLink, FileText, MapPin, MapPinned, MonitorSmartphone, Phone, Plus, Search, TriangleAlert, Users, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Code, Expand, ExternalLink, FileText, MapPin, MapPinned, MonitorSmartphone, Phone, Plus, Search, TriangleAlert, Users, DollarSign, X } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 
 import type { PlanNeed, Resource, SearchSignal } from '@care-plan/ui-types';
@@ -12,7 +12,7 @@ import { useHighlight } from '@/lib/highlight';
 import { telHref } from '@/lib/details';
 import { groupsOf, placeOf, type ServiceGroup } from '@/lib/plan';
 import { cn } from '@/lib/utils';
-import { reasonsOf, searchOf, type Reason } from '@/lib/why';
+import { factsOf, reasonsOf, searchOf, type Fact, type Reason } from '@/lib/why';
 
 /** How long a service the agent just put on the list is marked new. */
 const FRESH_MS = 8000;
@@ -71,6 +71,41 @@ function WhyChips({ reasons }: { reasons: Reason[] }) {
   );
 }
 
+const FACT_ICON: Record<Fact['kind'], React.ReactNode> = {
+  alert: <TriangleAlert className="size-3 shrink-0" aria-hidden="true" />,
+  outside: <MapPinned className="size-3 shrink-0" aria-hidden="true" />,
+  also: <Plus className="size-3 shrink-0" aria-hidden="true" />,
+  hours: <Clock className="size-3 shrink-0" aria-hidden="true" />,
+  fees: <DollarSign className="size-3 shrink-0" aria-hidden="true" />,
+  ages: <Users className="size-3 shrink-0" aria-hidden="true" />,
+};
+
+/** The closed row's one line of facts: each cut to fit, the whole text on hover. */
+function RowFacts({ facts }: { facts: Fact[] }) {
+  if (!facts.length) return null;
+  return (
+    <span className="mt-1 flex gap-x-3 overflow-hidden text-xs text-muted-foreground" data-testid="result-facts">
+      {facts.map((f) => (
+        <span
+          key={f.kind}
+          title={f.detail}
+          data-kind={f.kind}
+          className={cn(
+            'inline-flex max-w-[16rem] min-w-0 items-center gap-1 whitespace-nowrap',
+            f.kind === 'alert' && 'shrink-0 font-medium text-amber-800',
+            f.kind === 'outside' && 'text-amber-800',
+            f.kind === 'also' && 'text-brand',
+          )}
+        >
+          {FACT_ICON[f.kind]}
+          <span className="truncate">{f.label}</span>
+          {f.label !== f.detail && <span className="sr-only">: {f.detail}</span>}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** Call is a tel: link and Directions a maps link; neither goes through the agent. */
 function CallAndDirections({ resource }: { resource: Resource }) {
   return (
@@ -126,7 +161,8 @@ function LocationPicker({ group, need }: { group: ServiceGroup; need: PlanNeed }
 }
 
 /**
- * One service. Closed, it is a number, a name and how far it is: enough to choose by.
+ * One service. Closed, it is a number, a name, where and how far, and a line of facts (a notice,
+ * hours, cost, who it serves): enough to choose by.
  * Open (one at a time, from the row or its pin), it says why it was picked and what to do.
  */
 function ResultRow({ group, need, needs, isNew }: { group: ServiceGroup; need: PlanNeed; needs: PlanNeed[]; isNew: boolean }) {
@@ -139,6 +175,8 @@ function ResultRow({ group, need, needs, isNew }: { group: ServiceGroup; need: P
   const lit = highlighted != null && group.locations.some((l) => l.id === highlighted);
   const showOrg = resource.organization && !resource.name.includes(resource.organization);
   const [details, setDetails] = useState(false);
+  const where = !resource.virtual && resource.address ? placeOf(resource) : null;
+  const facts = factsOf(resource, need, needs);
   const addButton = (after?: () => void) => (
     <Button
       size="sm"
@@ -178,13 +216,13 @@ function ResultRow({ group, need, needs, isNew }: { group: ServiceGroup; need: P
           select(open ? null : group.key);
           setId(resource.id);
         }}
-        className="flex min-h-14 w-full items-center gap-3 rounded-lg p-3 text-left focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+        className="flex min-h-14 w-full items-start gap-3 rounded-lg p-3 text-left focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
       >
         {/* The same number as the pin; a virtual service has no pin, so its number is an outline. */}
         <span
           aria-hidden="true"
           className={cn(
-            'flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums',
+            'mt-px flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums',
             resource.virtual ? 'border-2 border-dashed border-brand text-brand' : 'bg-brand text-brand-foreground',
           )}
         >
@@ -192,9 +230,12 @@ function ResultRow({ group, need, needs, isNew }: { group: ServiceGroup; need: P
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm leading-snug font-semibold">{resource.name}</span>
-          {showOrg && <span className="block truncate text-xs text-muted-foreground">{resource.organization}</span>}
+          {(showOrg || where) && (
+            <span className="block truncate text-xs text-muted-foreground">{[showOrg ? resource.organization : null, where].filter(Boolean).join(' · ')}</span>
+          )}
+          <RowFacts facts={open ? facts.filter((f) => f.kind !== 'also') : facts} />
         </span>
-        <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs">
+        <span className="flex shrink-0 flex-col items-end gap-0.5 self-stretch text-xs">
           {resource.virtual ? (
             <span className="inline-flex items-center gap-1 text-muted-foreground" data-testid="result-virtual">
               <MonitorSmartphone className="size-3" aria-hidden="true" />
@@ -211,28 +252,31 @@ function ResultRow({ group, need, needs, isNew }: { group: ServiceGroup; need: P
           ) : isNew ? (
             <span className="font-medium text-brand">New</span>
           ) : null}
+          <ChevronDown
+            aria-hidden="true"
+            className={cn('mt-auto size-4 text-muted-foreground/70 transition-transform motion-reduce:transition-none', open && 'rotate-180')}
+          />
         </span>
       </button>
 
       {open && (
         <div className="flex flex-col gap-3 px-3 pb-3 pl-12 text-sm" data-testid="result-details">
-          <WhyChips reasons={reasonsOf(resource, need, needs)} />
-          {resource.description && <p className="line-clamp-3 text-muted-foreground" title={resource.description}>{resource.description}</p>}
+          <WhyChips reasons={reasonsOf(resource, need, needs).filter((r) => r.kind === 'need' || r.kind === 'also' || r.kind === 'area')} />
+          {resource.description && <p className="line-clamp-2 text-muted-foreground" title={resource.description}>{resource.description}</p>}
           {group.locations.length > 1 && <LocationPicker group={group} need={need} />}
-          {(resource.schedule || resource.address || resource.attribution) && (
+          {((resource.address && !resource.virtual) || resource.attribution) && (
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
-              {resource.schedule && (<><dt className="text-muted-foreground">Hours</dt><dd>{resource.schedule}</dd></>)}
               {resource.address && !resource.virtual && (<><dt className="text-muted-foreground">Address</dt><dd data-testid="result-address">{resource.address}</dd></>)}
-              {resource.attribution && (<><dt className="text-muted-foreground">Source</dt><dd>{resource.attribution}</dd></>)}
+              {resource.attribution && (<><dt className="text-muted-foreground">Source</dt><dd className="text-muted-foreground">{resource.attribution}</dd></>)}
             </dl>
           )}
           <div className="flex flex-wrap items-center gap-1.5">
             {addButton()}
-            <Button variant="outline" size="sm" data-testid="result-more" onClick={() => setDetails(true)}>
-              <FileText className="size-3.5" aria-hidden="true" />
-              Details
-            </Button>
             <CallAndDirections resource={resource} />
+            <Button variant="ghost" size="sm" data-testid="result-more" onClick={() => setDetails(true)} className="text-brand">
+              <FileText className="size-3.5" aria-hidden="true" />
+              All details
+            </Button>
             {resource.website && (
               <a href={resource.website} target="_blank" rel="noreferrer" aria-label="Website" title="Website" className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'min-w-11 md:min-w-8' })}>
                 <ExternalLink className="size-3.5" aria-hidden="true" />

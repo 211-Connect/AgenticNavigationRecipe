@@ -1,5 +1,6 @@
 import type { CarePlan, PlanNeed, Resource, V2Call } from '@care-plan/ui-types';
 
+import { hoursLines, plain } from '@/lib/details';
 import { URGENCY_LABELS } from '@/lib/plan';
 
 /** One reason a service is on a need's list. Only facts V2 sent: nothing is guessed. */
@@ -10,7 +11,7 @@ export type Reason = {
   detail: string;
 };
 
-function agesOf(resource: Resource): string | null {
+export function agesOf(resource: Resource): string | null {
   const { minimum_age: min, maximum_age: max } = resource;
   if (min != null && max != null) return `Ages ${min}–${max}`;
   if (min != null) return `Ages ${min}+`;
@@ -46,6 +47,42 @@ export function reasonsOf(resource: Resource, need: PlanNeed, needs: PlanNeed[])
   const ages = agesOf(resource);
   if (ages) out.push({ kind: 'ages', label: ages, detail: `Serves ${ages.toLowerCase()}` });
   return out;
+}
+
+/** One fact a closed row shows, so a person can tell at a glance whether a service fits. */
+export type Fact = {
+  kind: 'alert' | 'outside' | 'also' | 'hours' | 'fees' | 'ages';
+  label: string;
+  /** The whole text, for a tooltip and screen readers. */
+  detail: string;
+};
+
+/** How many facts a closed row shows after a notice: past three it stops being a glance. */
+const ROW_FACTS = 3;
+
+/**
+ * What a closed row says beside the name: a notice first (a closed waitlist decides
+ * everything), then whether it serves the area, the other needs it meets, hours, cost and
+ * ages. Only what the record says, cut to a line; the details sheet has the rest.
+ */
+export function factsOf(resource: Resource, need: PlanNeed, needs: PlanNeed[]): Fact[] {
+  const d = resource.details;
+  const out: Fact[] = [];
+  const alert = plain(d?.alert);
+  if (alert) out.push({ kind: 'alert', label: 'Notice', detail: alert });
+  if (resource.serves_area === false) {
+    out.push({ kind: 'outside', label: 'Outside your area', detail: 'Its service area does not cover your area. It may still help, or refer you on.' });
+  }
+  const also = (resource.matched_needs ?? []).filter((c) => c !== need.code).map((c) => needs.find((n) => n.code === c)?.label ?? c);
+  if (also.length) out.push({ kind: 'also', label: `Also: ${also.join(', ')}`, detail: `Also helps with ${also.join(', ')}` });
+  const hours = hoursLines(d?.hours ?? resource.schedule);
+  if (hours.length) out.push({ kind: 'hours', label: hours.length > 1 ? `${hours[0]} +${hours.length - 1}` : hours[0], detail: hours.join('; ') });
+  const fees = plain(d?.fees).split('\n')[0];
+  if (fees) out.push({ kind: 'fees', label: fees, detail: plain(d?.fees) });
+  const ages = agesOf(resource);
+  if (ages) out.push({ kind: 'ages', label: ages, detail: `Serves ${ages.toLowerCase()}` });
+  const lead = out[0]?.kind === 'alert' ? 1 : 0;
+  return out.slice(0, lead + ROW_FACTS);
 }
 
 /** How V2 was asked for a need's list: the inputs of its latest search call. */
