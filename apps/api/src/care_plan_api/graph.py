@@ -68,6 +68,9 @@ from sune import (
     sanitize,
     words_for,
 )
+from sune import (
+    needs as sune_needs,
+)
 from v2_client import (
     Answer,
     Question,
@@ -149,6 +152,19 @@ from .plan_ops import (
 )
 from .prompts import AGENT_NOTES
 from .settings import Settings
+from .systemone import (
+    FIT_LIMIT,
+    Decider,
+    Fit,
+    Reading,
+    Service,
+    fit_requests,
+    fits_of,
+    list_fit,
+    read_request,
+    reading_of,
+    thresholds_for,
+)
 
 CHECK_LIMIT = 1
 #: The search code runs itself when the place comes after a list searched without one.
@@ -264,6 +280,23 @@ class AgentState(TypedDict, total=False):
     widened_steps: dict[str, list[str]]
     #: The person answered (or skipped) V2's safety question. It is not asked again.
     safety_answered: bool
+    #: The search the model asked for while the place was not known (a search_v2 call's args,
+    #: with the need it was for). Code runs it once the person's words set the place.
+    held_search: dict[str, Any] | None
+    #: This message set the place in code (its name), and whether it said nothing else.
+    place_from_words: str | None
+    place_answer: bool
+    #: This message declined code's place question ("I'd rather not say"), read by System One.
+    place_declined_now: bool
+    #: System One's fit for each service judged in this run, by id (a systemone.Fit's fields).
+    judged: dict[str, dict[str, Any]]
+    #: System One's reading of this message's case details, for the agent's notes.
+    reading_note: str
+    #: Follow-up questions answered (tapped, skipped or said in words), by id.
+    closed: list[str]
+    #: System One reads this message in the agent step (for the notes only), not in fan_out:
+    #: nothing on screen waits on it, so the ack does not either.
+    read_pending: bool
 
 
 class SharedOutput(TypedDict, total=False):
@@ -346,7 +379,7 @@ def _safe_message(text: str | None, fallback: str) -> str:
 
 def _place_note(kind: str | None, label: str) -> tuple[str, str]:
     if kind == "comes_to_you":
-        return (f"Where do you live?",
+        return ("Where do you live?",
                 f"{label} comes to your home, so I need to know your area. A county, ZIP code "
                 "or city is enough. A street address finds the closest.")
     return (f"Where should I look for {label.lower()}?",
@@ -360,9 +393,11 @@ def build_graph(
     settings: Settings,
     checkpointer: Any = None,
     geocoder: Geocoder | None = None,
+    decider: Decider | None = None,
 ):
-    """Compile the graph. The model, the V2 client and the geocoder are passed in, so tests
-    swap all three."""
+    """Compile the graph. The model, the V2 client, the geocoder and the System One decider
+    are passed in, so tests swap them all. No decider: the agent model judges everything."""
+    limits = thresholds_for(decider.model) if decider is not None else None
     configured_states = tuple(s.strip().upper() for s in settings.v2_home_states.split(",") if s.strip())
     #: What the probe learned, once per process: the tenant's data does not change per person.
     learned_states: list[tuple[str, ...]] = []
@@ -793,6 +828,26 @@ def build_graph(
 
     # ---- route: what arrived ----
 
+    async def _apply_picked(plan: CarePlan, question: dict[str, Any], picked: list[str], answers: list[str],
+                            options: dict[str, Any], calls: list[dict[str, Any]], turn: int,
+                            said: bool = False) -> CarePlan:
+        """One answer to a follow-up question, tapped or said in words: kept for the agent's
+        notes, and a choice that means something to code applied in code. A place find_place
+        returned sets the place; a location of a listed service picks it; a broadening need
+        code joins the case and waits its turn."""
+        labels = {c["value"]: c["label"] for c in question["choices"]}
+        refining = " (refining the list)" if question.get("purpose") == "refine" else ""
+        words = " (said in their own words)" if said else ""
+        answers.append(f"{question['stem']}{refining} -> {', '.join(labels[v] for v in picked)}{words}")
+        for value in picked:
+            if question.get("purpose") in ("refine", "explore") and is_need(value) and plan.need(value) is None:
+                plan = apply_answer(plan, Answer(needs=[value]), turn)
+            elif value in options:
+                await _set_place(plan, value, options, calls, turn)
+            elif any(c.id == value for n in plan.needs for c in n.candidates):
+                plan = apply_action(plan, Action(type="pick_location", resource_id=value))
+        return plan
+
     async def route(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         plan = refocus(plan_of(state))
         trigger: str | None = None
@@ -837,6 +892,7 @@ def build_graph(
         followups = state.get("followups") or {}
         triaged = state.get("triage_question")
         tap_values: list[str] = []
+        closed = list(state.get("closed") or [])
         for raw in state.get("taps") or []:
             try:
                 tap = Tap.model_validate(raw)
@@ -865,24 +921,14 @@ def build_graph(
                 tap_values.append(value)
                 continue
             question = followups.get(tap.question_id)
+            if question is not None:
+                closed.append(tap.question_id)
             if question is None or tap.skipped:
                 continue
-            labels = {c["value"]: c["label"] for c in question["choices"]}
-            picked = [v for v in tap.picked if v in labels]
+            picked = [v for v in tap.picked if v in {c["value"] for c in question["choices"]}]
             if not picked:
                 continue
-            refining = " (refining the list)" if question.get("purpose") == "refine" else ""
-            answers.append(f"{question['stem']}{refining} -> {', '.join(labels[v] for v in picked)}")
-            # A choice whose value is a place find_place returned sets the place in code; one
-            # whose value is a location of a listed service picks that location.
-            for value in picked:
-                if question.get("purpose") in ("refine", "explore") and is_need(value) and plan.need(value) is None:
-                    # A broadening answer names a SUNE need: it joins the case and waits its turn.
-                    plan = apply_answer(plan, Answer(needs=[value]), state.get("turn", 0))
-                elif value in options:
-                    await _set_place(plan, value, options, v2_calls, state.get("turn", 0))
-                elif any(c.id == value for n in plan.needs for c in n.candidates):
-                    plan = apply_action(plan, Action(type="pick_location", resource_id=value))
+            plan = await _apply_picked(plan, question, picked, answers, options, v2_calls, state.get("turn", 0))
             tap_values += picked
         return {
             "care_plan": plan.model_dump(),
@@ -895,7 +941,14 @@ def build_graph(
             "hotline_turn": hotline_turn,
             "messages": drawn,
             "safety_answered": safety_answered,
+            "closed": closed,
             # A new run of the loop starts clean.
+            "place_answer": False,
+            "place_from_words": None,
+            "place_declined_now": False,
+            "judged": {},
+            "reading_note": "",
+            "read_pending": False,
             "scratch": [],
             "steps": 0,
             "searches": 0,
@@ -929,9 +982,116 @@ def build_graph(
 
     # ---- fan_out: ack, triage and agent at once ----
 
-    async def fan_out(state: AgentState) -> dict[str, Any]:
-        return {"turn": len(_humans(state)), "questions": 0, "triage_question": None, "ack_text": "",
-                "widened_codes": [], "widened_steps": {}}
+    async def fan_out(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        """Reset the turn, then read the message (System One, when there is one): its answers to
+        open questions are applied like taps, and an answer to the place question sets the
+        place in code. The branches start after: ack, triage, agent."""
+        plan = plan_of(state)
+        turn = len(_humans(state))
+        calls = list(state.get("v2_calls") or [])
+        out: dict[str, Any] = {"turn": turn, "questions": 0, "triage_question": None, "ack_text": "",
+                               "widened_codes": [], "widened_steps": {}, "reading_note": ""}
+        changed = False
+        # Read now only when an answer on screen waits on it (the place card, a follow-up):
+        # otherwise the agent step reads it, beside the ack.
+        routing = _place_open(state, plan) or bool(_open_questions(state, plan))
+        reading = await _read(state, plan, config) if routing else None
+        out["read_pending"] = not routing and decider is not None
+        if reading is not None:
+            out["reading_note"] = reading.note
+            if reading.answers:
+                answers = list(state.get("answers") or [])
+                followups = state.get("followups") or {}
+                for qid, picked in reading.answers.items():
+                    plan = await _apply_picked(plan, followups[qid], picked, answers,
+                                               state.get("place_options") or {}, calls, turn, said=True)
+                # The page closes these questions as it does a tap: they were answered.
+                plan.answered = [*plan.answered, *(q for q in reading.answers if q not in plan.answered)]
+                out.update(answers=answers, closed=[*(state.get("closed") or []), *reading.answers])
+                changed = True
+        place = await _place_from_words(state, plan, calls, config, reading)
+        changed = place.pop("changed", False) or changed
+        out.update(place)
+        if changed:
+            out["care_plan"] = plan.model_dump()
+        if len(calls) != len(state.get("v2_calls") or []):
+            out["v2_calls"] = calls
+        return out
+
+    #: The most words code reads as a town's name ("King County, WA") in an answer to the
+    #: place question, when System One is off. Longer is a sentence: the model reads it.
+    PLACE_WORDS = 4
+    #: A ZIP code inside other words.
+    ZIP_IN = re.compile(r"(?<!\d)(\d{5})(?:-\d{4})?(?!\d)")
+    #: What the place card asks, as System One reads it.
+    PLACE_ASKED = "Where should I look? A city, county or ZIP code."
+
+    def _place_open(state: AgentState, plan: CarePlan) -> bool:
+        """Code asked where the person is for the active need, and no answer set it yet."""
+        return bool(plan.place is None and not plan.place_declined and not plan.danger and plan.focus
+                    and plan.focus in (state.get("place_asked") or []))
+
+    def _open_questions(state: AgentState, plan: CarePlan) -> list[dict[str, Any]]:
+        closed = {*(state.get("closed") or []), *plan.answered}
+        return [q for qid, q in (state.get("followups") or {}).items() if qid not in closed]
+
+    async def _read(state: AgentState, plan: CarePlan, config: RunnableConfig) -> Reading | None:
+        """System One reads the new message: the kind of place answer, the choice each open
+        question got in words, and the case details. None when it is off, slow or failed."""
+        if decider is None or limits is None:
+            return None
+        humans = _humans(state)
+        words = _text(humans[-1])[:MAX_QUERY_CHARS].strip() if humans else ""
+        if not words:
+            return None
+        asked = _open_questions(state, plan)
+        request, questions = read_request(words, PLACE_ASKED if _place_open(state, plan) else None, asked)
+        answers = await decider.decide("read", request, questions, config)
+        return reading_of(answers, asked, limits) if answers is not None else None
+
+    async def _place_from_words(state: AgentState, plan: CarePlan, calls: list[dict[str, Any]],
+                                config: RunnableConfig, reading: Reading | None) -> dict[str, Any]:
+        """An answer to code's place question, set in code when it names one place for sure.
+
+        A ZIP code, or the exact name of one city or county, is not ambiguous: the model would
+        only call find_place with it (LangSmith, 2026-11-28: one model step of five on
+        "98119"). System One says what the words are; with it off, a rule of thumb does (a ZIP
+        code or a few words, never an address). A place with more said ("98118, and I have 2
+        kids") sets a ZIP code, and the agent reads the rest. "I'd rather not say" is the
+        same as "Search without a place". Anything else (a street address, two King Counties,
+        a sentence) is left to the model, as before.
+        """
+        if not _place_open(state, plan):
+            return {}
+        humans = _humans(state)
+        words = " ".join(_text(humans[-1]).split())[:120] if humans else ""
+        if not words:
+            return {}
+        kind = reading.place_kind if reading is not None else None
+        if kind == "decline":
+            plan.place_declined = True
+            return {"place_declined_now": True, "place_answer": True, "changed": True}
+        alone = True
+        typed_zip = ZIP_IN.search(words)
+        if reading is None:
+            if looks_like_address(words) or len(words.split()) > PLACE_WORDS:
+                return {}
+        elif kind in ("zip_only", "place_and_more") and typed_zip:
+            # "my zip is 98052", "98118, and I have 2 kids": the ZIP code is the place.
+            alone, words = kind == "zip_only", typed_zip.group(1)
+        elif kind != "place_only":
+            return {}
+        turn = len(humans)
+        await _activity(config, "place", f"Looking up {words}…")
+        found = await _find_place(words, calls, turn)
+        options = {**(state.get("place_options") or {}), **{o["id"]: o for o in found}}
+        pick = found[0] if len(found) == 1 and found[0]["type"] == "zip" else (
+            _named(words, found, plan, await _home_states(calls, turn)))
+        name = await _set_place(plan, pick["id"], options, calls, turn) if pick else None
+        out: dict[str, Any] = {"place_options": options}
+        if name:
+            out.update(place_from_words=name, place_answer=alone, changed=True)
+        return out
 
     async def ack(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         plan = plan_of(state)
@@ -951,6 +1111,11 @@ def build_graph(
         hide the danger, so this is its own call. Its answer is read only for the emergency
         question, which is drawn the moment V2 answers, ahead of everything else.
         """
+        if state.get("place_answer"):
+            # The words were only a place, answering code's place question: V2 sends its
+            # emergency question even for a ZIP code, so "Are you in danger?" would follow
+            # "98119" (LangSmith, 2026-11-28). Their first words were checked already.
+            return {}
         turn = len(_humans(state))
         words = _text(_humans(state)[-1])[:MAX_QUERY_CHARS]
         params = SearchParams(query=words, clarify="never", limit=CHECK_LIMIT)
@@ -1014,6 +1179,9 @@ def build_graph(
                     f"SUNE around {focus.code} {focus.label}, for refine: next door: {named(around['next_door'])}. "
                     f"More general: {named(around['general'])}. Or a separate category from the catalogue. "
                     "A broadening Choice's value is that need's code: a tap adds the need in code.")
+            if focus and focus.code in (state.get("refine_offered") or []):
+                lines.append(f"Refining questions for {focus.label} were offered already: leave refine "
+                             "out of present_plan.")
             if focus and not focus.needs_place and not plan.place:
                 lines.append("This need is met by phone or online, so code shows no place card: do not "
                              "point the person to one or ask for their area.")
@@ -1023,6 +1191,8 @@ def build_graph(
             lines.append("Place: the person chose not to give one. Search without it; never ask again.")
         else:
             lines.append("Place: not known.")
+        if state.get("place_from_words"):
+            lines.append(f"Code set the place from the person's answer: {state['place_from_words']}.")
         if plan.focus and plan.focus in (state.get("place_asked") or []) and plan.place is None:
             lines.append("Code asked the person where they are. If their words name a place, "
                          "call find_place with those words.")
@@ -1063,6 +1233,8 @@ def build_graph(
             lines.append("Questions already asked: " + " | ".join(asked))
         if state.get("answers"):
             lines.append("What the person tapped: " + " | ".join(state["answers"]))
+        if state.get("reading_note"):
+            lines.append(state["reading_note"])
         if state.get("triage_question"):
             lines.append("Code showed the search service's safety question. Never ask about safety.")
         if state.get("ack_text"):
@@ -1086,6 +1258,18 @@ def build_graph(
             or (isinstance(m, AIMessage) and m.content and not m.tool_calls)
         ]
         scratch = list(state.get("scratch") or [])
+        held = state.get("held_search")
+        if not scratch and state.get("place_answer") and held and held.get("need") == plan.focus:
+            # The search the model asked for before the place was known, run now that it is
+            # (or now that the person said to search without one): no model step to choose it
+            # again. Not counted as a step.
+            call = {"name": SEARCH, "args": held.get("args") or {}, "id": f"held-{uuid.uuid4()}", "type": "tool_call"}
+            return {"scratch": [AIMessage(content="", tool_calls=[call])], "held_search": None}
+        read: dict[str, Any] = {}
+        if state.get("read_pending") and not scratch:
+            reading = await _read(state, plan, config)
+            read = {"read_pending": False, "reading_note": reading.note if reading else ""}
+            state = {**state, **read}  # type: ignore[assignment]
         prompt = [*transcript, HumanMessage(AGENT_NOTES.format(notes=_notes(state, plan))), *scratch]
         focus = plan.active_need
         await _activity(config, "thinking",
@@ -1103,7 +1287,7 @@ def build_graph(
             ),
             config,
         )
-        return {"scratch": [*scratch, message], "steps": state.get("steps", 0) + 1}
+        return {"scratch": [*scratch, message], "steps": state.get("steps", 0) + 1, **read}
 
     def after_agent(state: AgentState) -> str:
         last = (state.get("scratch") or [None])[-1]
@@ -1128,7 +1312,8 @@ def build_graph(
     async def _present(plan: CarePlan, ids: list[str] | None, found: list[str], calls: list[V2Call],
                        config: RunnableConfig, nearby: list[str] | None = None,
                        lead: str = "exact", turn: int = 0,
-                       far: list[str] | None = None) -> tuple[list[AnyMessage], list[str]]:
+                       far: list[str] | None = None,
+                       judged: dict[str, dict[str, Any]] | None = None) -> tuple[list[AnyMessage], list[str]]:
         """Draw the cards. Every service shown is one V2 sent: an id from nowhere is dropped.
         `nearby`: a second group, near the person and more general (after a widened search).
         `far`: filled with the ids left off for being far from the person's area."""
@@ -1141,16 +1326,22 @@ def build_graph(
             # One need at a time: the active need's cards, or the words-only group.
             if plan.focus and need.code != plan.focus:
                 continue
+            ranked_near: list[str] = []
             if ids is None:
                 if need.code not in found:
                     continue
-                # The newest results first, then what the list already held.
+                # The newest results first, then what the list already held; judged by System
+                # One, the ones that help, best first.
                 order = [c.id for c in need.candidates][:MAX_SHOWN]
+                ranked = _ranked(need, judged or {})
+                if ranked is not None:
+                    order, ranked_near = ranked
             else:
                 pool = {c.id for c in need.candidates}
                 order = list(dict.fromkeys(i for i in ids if i in pool))[:MAX_SHOWN]
             pool_ids = {c.id for c in need.candidates}
-            near = [i for i in dict.fromkeys(nearby or []) if i in pool_ids and i not in order][:MAX_SHOWN]
+            near = [i for i in dict.fromkeys(nearby if nearby is not None else ranked_near)
+                    if i in pool_ids and i not in order][:MAX_SHOWN]
             # One list per need, edited in place: no change, nothing new to draw.
             if (not order and not near) or (order == need.shown and near == need.nearby):
                 continue
@@ -1219,9 +1410,12 @@ def build_graph(
                 "shown: " + ", ".join(q.id for q in drawn) + ". The answers come back on a later turn."
                 + (f" {dropped} dropped: about the place, or asked before." if dropped else ""))
 
-    def _services_text(plan: CarePlan, codes: list[str], total: int | None, weak: bool) -> str:
+    def _services_text(plan: CarePlan, codes: list[str], total: int | None, weak: bool,
+                       judged: dict[str, dict[str, Any]] | None = None) -> str:
         """What the model reads back: one entry per service, with its locations when it has
-        several, so it can ask which one is easiest to get to."""
+        several, so it can ask which one is easiest to get to. Judged by System One: each
+        says its fit, best first."""
+        judged = judged or {}
         services: dict[str, dict[str, Any]] = {}
         for code in codes:
             need = plan.need(code)
@@ -1236,17 +1430,121 @@ def build_graph(
                         **({"virtual": True} if c.virtual else {}),
                         **({"found": c.found_by} if c.found_by else {}),
                         **({"serves_area": c.serves_area} if c.serves_area is not None else {}),
+                        **({"fit": Fit(**judged[c.id]).word} if c.id in judged else {}),
+                        **({"excluded": True} if judged.get(c.id, {}).get("excluded") else {}),
                         "_locations": [{"id": c.id, "place": place, "miles": c.distance_miles}],
                     }
                 else:
                     entry["_locations"].append({"id": c.id, "place": place, "miles": c.distance_miles})
         out = []
-        for entry in list(services.values())[:12]:
+        entries = list(services.values())
+        if judged:
+            def rank(entry: dict[str, Any]) -> tuple[int, float]:
+                fit = judged.get(entry["id"])
+                return (1, 0.0) if fit is None or fit["excluded"] else (0, -fit["score"])
+            entries.sort(key=rank)
+        for entry in entries[:12]:
             locations = entry.pop("_locations")
             if len(locations) > 1:
                 entry["locations"] = [{k: v for k, v in loc.items() if v is not None} for loc in locations]
             out.append(entry)
         return json.dumps({"total": total, "weak_match": weak, "services": out})
+
+    # ---- System One: how well each service meets the active need ----
+
+    def _ranked(need: PlanNeed, judged: dict[str, dict[str, Any]]) -> tuple[list[str], list[str]] | None:
+        """The need's list in System One's order: the services that help, best first, none
+        that serve only a group the person is not in. Exact matches, then (after a widened
+        search) the nearby, more general ones. None when nothing judged helps."""
+        fits = {c.id: Fit(**judged[c.id]) for c in need.candidates if c.id in judged}
+        keep = sorted((c for c in need.candidates
+                       if c.id in fits and fits[c.id].level >= 1 and not fits[c.id].excluded),
+                      key=lambda c: -fits[c.id].score)
+        if not keep:
+            return None
+        return ([c.id for c in keep if c.found_by != "need"][:MAX_SHOWN],
+                [c.id for c in keep if c.found_by == "need"][:MAX_SHOWN])
+
+    def _verdict(need: PlanNeed | None, judged: dict[str, dict[str, Any]]) -> str | None:
+        fits = [Fit(**judged[c.id]) for c in (need.candidates if need else []) if c.id in judged]
+        return list_fit(fits) if fits else None
+
+    def _need_text(need: PlanNeed) -> str:
+        """The need, as the fit question reads it: its SUNE name and meaning, and the words
+        searched (they name the help: "home delivered meals")."""
+        meaning = (sune_needs().get(need.code) or {}).get("description") or ""
+        return " ".join(p for p in (f"{need.label}.", meaning, f"Searched for: {need.query}." if need.query else "") if p)
+
+    def _person_text(plan: CarePlan) -> str:
+        """Who the person is, as far as the case says: what a service's eligibility checks."""
+        parts = [c.label + (f": {c.value}" if c.value else "") for c in plan.characteristics if not c.sensitive]
+        if plan.stance_relationship and plan.stance_relationship.code not in ("S-REL-SELF", "S-REL-UNKNOWN"):
+            parts.append(f"Asking for someone else: {label_of(plan.stance_relationship.code)}")
+        parts += [n.text for n in plan.case_notes]
+        return "; ".join(parts)
+
+    def _who(c: Any) -> str:
+        """Who a service says it serves: its ages, and its eligibility once fetched."""
+        ages = ""
+        if c.minimum_age is not None or c.maximum_age is not None:
+            ages = f"Ages {c.minimum_age:g} and up" if c.maximum_age is None else (
+                f"Ages {c.minimum_age or 0:g} to {c.maximum_age:g}")
+        eligibility = (c.details.eligibility if c.details else None) or ""
+        return " ".join(p for p in (ages, eligibility[:200]) if p)
+
+    async def _judge(plan: CarePlan, code: str, judged: dict[str, dict[str, Any]], config: RunnableConfig) -> bool:
+        """System One's fit for the need's services not judged yet in this run: what each
+        offers (without the person), and, at the same time, whether it serves only a group the
+        person is not in. False when it could not judge: the agent model judges, as before."""
+        need = plan.need(code)
+        if decider is None or limits is None or need is None:
+            return False
+        todo = [c for c in need.candidates if c.id not in judged and c.id not in plan.dismissed][:FIT_LIMIT]
+        if not todo:
+            return True
+        services = [Service(id=c.id, name=c.name, does=c.description or "", who=_who(c)) for c in todo]
+        await _activity(config, "thinking", f"Checking which fit {need.label.lower()}…", need_code=code)
+        requests = fit_requests(_need_text(need), _person_text(plan), services)
+        answers = await asyncio.gather(*(decider.decide(name, s, q, config) for name, s, q in requests))
+        if answers[0] is None:
+            return False
+        fits = fits_of(services, answers[0], answers[1] if len(answers) > 1 else None, limits)
+        judged.update({i: {"level": f.level, "score": round(f.score, 3), "excluded": f.excluded} for i, f in fits.items()})
+        return bool(fits)
+
+    async def _judge_and_widen(plan: CarePlan, code: str, judged: dict[str, dict[str, Any]], calls: list[V2Call],
+                               turn: int, config: RunnableConfig, widened_codes: list[str],
+                               widened_steps: dict[str, list[str]], may_widen: bool) -> tuple[str, int]:
+        """Judge the results; when none help, widen both ways at once (as for the model's own
+        fit=none) and judge what that found, with no model step in between. Returns the note
+        for the model, and how many searches the widening took."""
+        if not await _judge(plan, code, judged, config):
+            return "", 0
+        need = plan.need(code)
+        label = need.label if need else label_of(code)
+        verdict = _verdict(need, judged)
+        searched, steps = 0, []
+        if verdict == "none" and may_widen and code not in widened_codes:
+            steps = await _widen_judged(plan, code, calls, turn, config)
+            widened_codes.append(code)
+            widened_steps[code] = steps
+            searched = len(steps)
+            if steps:
+                await _judge(plan, code, judged, config)
+                verdict = _verdict(plan.need(code), judged)
+        note = (f" Code checked each service against {label}: fit is good (does it), partial (could help "
+                "with part, or refer the person on) or none; excluded: it serves only a group the person "
+                f"is not in. Overall: {verdict}.")
+        if steps:
+            note += (f" None helped at first, so code widened the search ({'; '.join(steps)}): found=area is "
+                     "the right help farther away, found=need is nearer and more general.")
+        if verdict == "none":
+            note += (" None help, even searching wider: say so plainly, offer what came back only as a "
+                     "place that may refer them on, and suggest calling 211.")
+        else:
+            note += (" Leave service_ids, nearby_ids and fit out to list them in code's order, best first; "
+                     "send them only to change it.")
+        return note, searched
 
     async def tools(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         plan = plan_of(state)
@@ -1266,6 +1564,9 @@ def build_graph(
         triaged = state.get("triage_question")
         hotline_turn = state.get("hotline_turn", -1)
         presented = False
+        judged = dict(state.get("judged") or {})
+        widened_codes = list(state.get("widened_codes") or [])
+        widened_steps: dict[str, list[str]] = dict(state.get("widened_steps") or {})
         #: A question drawn under the need in this run (follow-ups or the place card): an earlier
         #: step's ask_followups counts, since its card is still open while the model works on.
         asked_now = any(c["name"] == ASK for m in scratch[:-1] if isinstance(m, AIMessage) for c in m.tool_calls)
@@ -1339,6 +1640,7 @@ def build_graph(
 
         # 2. Searches, in parallel. One need at a time: every search is for the active need.
         jobs: list[tuple[dict[str, Any], list[str], SearchParams]] = []
+        held_search = state.get("held_search")
         where = _where(plan)
         ask_for_place = False
         for call in named(SEARCH):
@@ -1381,6 +1683,7 @@ def build_graph(
                 continue
             if place_gate(plan):
                 ask_for_place = True
+                held_search = {"need": plan.focus, "args": call["args"]}
                 results[call["id"]] = (
                     "not run: this need is met near the person and the place is not known. "
                     + ("Code is asking them where they are now." if plan.focus not in place_asked else
@@ -1399,6 +1702,8 @@ def build_graph(
             searches += 1
             jobs.append((call, codes, params))
 
+        if held_search and any(held_search.get("need") in codes for _, codes, _ in jobs):
+            held_search = None  # searched now, with the place: nothing waits
         # 2a. A place that came after the list: the active need was searched without one, so
         #     code searches it again near the person. Picking near ones from the old, statewide
         #     list was left to the model, and the next turn it picked far ones again (LangSmith,
@@ -1462,7 +1767,15 @@ def build_graph(
             if not widened_here:
                 file_results(plan, filed, response, result.url, params.query)
             found += [c for c in filed if c not in found]
-            results[call["id"]] = _services_text(plan, filed, total_of(response), response.weak_match) + note
+            # System One judges what came back for the active need, and widens when none help
+            # (not again after code's own widening): the model gets the verdict, not the chore.
+            if plan.focus and plan.focus in filed and not plan.danger:
+                judged_note, searched = await _judge_and_widen(
+                    plan, plan.focus, judged, v2_calls, turn, config, widened_codes, widened_steps,
+                    may_widen=not widened_here and searches < SEARCH_LIMIT)
+                searches += searched
+                note += judged_note
+            results[call["id"]] = _services_text(plan, filed, total_of(response), response.weak_match, judged) + note
 
             # V2's emergency question, from any answer: never suppressed, drawn once a turn.
             question = emergency_question_of(response)
@@ -1513,7 +1826,6 @@ def build_graph(
 
         # 4. Present: the cards, then the model's sentences. This ends the turn, unless the
         #    model found none that help: then code widens once and it judges again.
-        widened_steps: dict[str, list[str]] = dict(state.get("widened_steps") or {})
         refine_offered = list(state.get("refine_offered") or [])
 
         def prior_steps(plan: CarePlan, code: str) -> list[str]:
@@ -1531,25 +1843,27 @@ def build_graph(
                                        "service_ids from these results, nearest to the person first.")
                 continue
             focus = plan.active_need
-            widened_codes = list(state.get("widened_codes") or [])
-            if (args.fit == "none" and focus is not None and focus.code not in widened_codes
+            # Fit left out after System One judged the list: its verdict.
+            fit = args.fit
+            if "fit" not in (call.get("args") or {}) and focus is not None:
+                fit = _verdict(focus, judged) or fit
+            if (fit == "none" and focus is not None and focus.code not in widened_codes
                     and searches < SEARCH_LIMIT and not plan.danger):
                 # None help: widen once, and judge again. The turn goes on.
                 steps = await _widen_judged(plan, focus.code, v2_calls, turn, config)
                 widened_codes.append(focus.code)
-                state["widened_codes"] = widened_codes  # for the rest of this step
                 widened_steps[focus.code] = steps
                 searches += len(steps)
                 if steps:
                     found += [focus.code] if focus.code not in found else []
                     results[call["id"]] = (
                         f"not presented: you found none that help, so code widened the search ({'; '.join(steps)}). "
-                        "New results, newest first: " + _services_text(plan, [focus.code], None, False)
+                        "New results, newest first: " + _services_text(plan, [focus.code], None, False, judged)
                         + " Judge them the same way, then call present_plan again with fit."
                     )
                     continue
             if focus is not None:
-                if args.fit == "none":
+                if fit == "none":
                     record_signal(plan, SearchSignal(
                         kind="service_gap", need_code=focus.code, need_label=focus.label,
                         place=plan.place.label if plan.place else None,
@@ -1565,7 +1879,7 @@ def build_graph(
                         query=focus.query, url=focus.v2_url, judged_by="agent", turn=turn))
             far: list[str] = []
             cards, dropped = await _present(plan, args.service_ids, found, v2_calls, config, args.nearby_ids, args.lead,
-                                            turn, far)
+                                            turn, far, judged)
             page += cards
             page.append(await _say(_safe_message(args.message, FALLBACK_MESSAGE), config))
             if place_gate(plan) and plan.focus not in place_asked:
@@ -1618,12 +1932,14 @@ def build_graph(
             "searches": searches,
             "questions": questions,
             "followups": followups,
+            "held_search": held_search,
             "triage_question": triaged,
             "hotline_turn": hotline_turn,
             "found": found,
             "presented": presented,
-            "widened_codes": list(state.get("widened_codes") or []),
+            "widened_codes": widened_codes,
             "widened_steps": widened_steps,
+            "judged": judged,
             "refine_offered": refine_offered,
             "messages": page,
         }
@@ -1640,7 +1956,8 @@ def build_graph(
         plan = plan_of(state)
         found = list(state.get("found") or [])
         calls = [V2Call.model_validate(c) for c in state.get("v2_calls") or []]
-        cards, _ = await _present(plan, None, found, calls, config, turn=state.get("turn", 0))
+        cards, _ = await _present(plan, None, found, calls, config, turn=state.get("turn", 0),
+                                  judged=state.get("judged"))
         text = FALLBACK_MESSAGE if cards or found else NOTHING_MESSAGE
         return {"messages": [*cards, await _say(text, config)], "presented": True,
                 "care_plan": plan.model_dump(), "v2_calls": [c.model_dump() for c in calls]}

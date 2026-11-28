@@ -136,9 +136,11 @@ function OtherAnswer({ id, stem, answer, disabled, onAnswer, only = false }: {
 
 function FollowUpsView({ questions }: { questions: QuestionData[] }) {
   const { callId, questions: drawn, onSkip } = useContext(CallContext);
-  const { hold, running } = useCarePlan();
+  const { hold, running, plan } = useCarePlan();
   useSyncExternalStore(hold.subscribe, hold.getVersion, hold.getVersion);
   const keys = questions.map((_, i) => drawn[i]?.id ?? `${callId}-${i}`);
+  // Answered in the chat box, not here: the agent read the answer and says so in the plan.
+  const said = new Set(plan?.answered ?? []);
   hold.group(callId, keys, questions.some((q) => q.multi));
   const statuses = keys.map((key) => hold.status(key));
   // A question answered in the person's own words: what they typed, shown as its answer.
@@ -150,7 +152,7 @@ function FollowUpsView({ questions }: { questions: QuestionData[] }) {
     setTimeout(() => setSaved((s) => s.filter((l) => l !== label)), 3000);
   };
   // One answer per question: a tap answers it. A question that takes several waits for Submit.
-  const done = (i: number) => typed[i] != null || statuses[i] === 'sent' || (!questions[i].multi && statuses[i] === 'held');
+  const done = (i: number) => typed[i] != null || said.has(keys[i]) || statuses[i] === 'sent' || (!questions[i].multi && statuses[i] === 'held');
 
   // Several questions go together: an answer waits until every question has one, or until the
   // person presses Send. One question goes at once. Typed answers wait with the taps, then go as

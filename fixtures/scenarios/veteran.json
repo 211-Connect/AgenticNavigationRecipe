@@ -64,20 +64,6 @@
       "steps": [
         [
           {
-            "name": "find_place",
-            "args": {
-              "words": "King County"
-            }
-          }
-        ],
-        [
-          {
-            "name": "set_place",
-            "args": {
-              "id": "county:53033"
-            }
-          },
-          {
             "name": "search_v2",
             "args": {
               "needs": [

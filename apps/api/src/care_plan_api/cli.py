@@ -87,13 +87,25 @@ async def _open_questions(graph, config) -> dict[str, tuple[str, str]]:
     return out
 
 
+class TapNotShown(Exception):
+    """A scripted tap whose choice is not on screen: the model drew other questions."""
+
+
 async def _tap(graph, config, values: list[str]) -> dict[str, Any]:
-    """Send taps the way the page does after a run: as shared state, then a run."""
+    """Send taps the way the page does after a run: as shared state, then a run.
+
+    A value that no open question offers cannot be tapped. Sending the run anyway gave the
+    agent an empty one (LangSmith, 2026-11: ten scripted runs a day ended on a turn with no
+    words and no taps), and the scenario went on as if it had been answered.
+    """
     open_now = await _open_questions(graph, config)
+    missing = [v for v in values if v not in open_now]
+    if missing:
+        raise TapNotShown(
+            f"not on screen: {', '.join(missing)}. Open now: {', '.join(open_now) or 'nothing'}")
     taps: dict[tuple[str, str], list[str]] = {}
     for value in values:
-        if value in open_now:
-            taps.setdefault(open_now[value], []).append(value)
+        taps.setdefault(open_now[value], []).append(value)
     payload = [{"kind": kind, "question_id": qid, "picked": picked} for (kind, qid), picked in taps.items()]
     return await graph.ainvoke({"taps": payload}, config)
 
@@ -128,7 +140,11 @@ async def _converse(args: argparse.Namespace, graph, scenarios: dict[str, Any]) 
                 result = await graph.ainvoke({"actions": [{"type": kind}]}, config)
             elif "taps" in turn:
                 print(f"\n  you tap> {', '.join(turn['taps'])}")
-                result = await _tap(graph, config, turn["taps"])
+                try:
+                    result = await _tap(graph, config, turn["taps"])
+                except TapNotShown as error:
+                    # The scenario left the script: what follows would test nothing.
+                    raise SystemExit(f"\nscenario {args.scenario} stopped: {error}") from None
             else:
                 print(f"\nyou> {turn['user']}")
                 result = await graph.ainvoke({"messages": [HumanMessage(content=turn["user"])]}, config)
@@ -142,7 +158,11 @@ async def _converse(args: argparse.Namespace, graph, scenarios: dict[str, Any]) 
                 kind = "next_need" if raw == "next" else "skip_place"
                 result = await graph.ainvoke({"actions": [{"type": kind}]}, config)
             elif raw.startswith("tap "):
-                result = await _tap(graph, config, [v.strip() for v in raw[4:].split(",") if v.strip()])
+                try:
+                    result = await _tap(graph, config, [v.strip() for v in raw[4:].split(",") if v.strip()])
+                except TapNotShown as error:
+                    print(f"  {error}")
+                    continue
             else:
                 result = await graph.ainvoke({"messages": [HumanMessage(content=raw)]}, config)
             _print_new(result, seen)

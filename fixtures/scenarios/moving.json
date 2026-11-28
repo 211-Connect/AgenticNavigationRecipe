@@ -39,24 +39,6 @@
       "steps": [
         [
           {
-            "name": "find_place",
-            "args": {
-              "words": "98101"
-            }
-          },
-          {
-            "name": "search_v2",
-            "args": {
-              "needs": [
-                "N-TRN-04"
-              ],
-              "urgency": "U-X",
-              "query": "moving help"
-            }
-          }
-        ],
-        [
-          {
             "name": "present_plan",
             "args": {
               "message": "I could not find movers near you. These may know who can help."

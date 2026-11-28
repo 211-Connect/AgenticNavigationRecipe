@@ -65,24 +65,6 @@
       "steps": [
         [
           {
-            "name": "find_place",
-            "args": {
-              "words": "99201"
-            }
-          },
-          {
-            "name": "search_v2",
-            "args": {
-              "needs": [
-                "N-FOD-01"
-              ],
-              "urgency": "U-X",
-              "query": "food assistance"
-            }
-          }
-        ],
-        [
-          {
             "name": "present_plan",
             "args": {
               "message": "I hear you. Here is food help near you, a good place to start."

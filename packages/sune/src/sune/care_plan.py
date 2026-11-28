@@ -270,6 +270,9 @@ class CarePlan(BaseModel):
     signals: list[SearchSignal] = Field(default_factory=list)
     #: Need codes taken off the case on purpose (a corrected reading): never put back.
     retired: list[str] = Field(default_factory=list)
+    #: Follow-up question ids the person answered in their own words, not with a tap: the
+    #: page closes them as it does a tapped one.
+    answered: list[str] = Field(default_factory=list)
 
     def need(self, code: str) -> PlanNeed | None:
         return next((n for n in self.needs if n.code == code), None)
